@@ -14,6 +14,8 @@ use App\Provisioning\Application\ServiceAdministration;
 use App\Provisioning\Application\ServiceAdminOutcome;
 use App\Security\AdminAuditLogger;
 use App\Security\AdminPermission;
+use App\Shared\Domain\SecretRedactor;
+use App\Shared\Infrastructure\SafeErrorLog;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\Request;
@@ -60,7 +62,8 @@ final class ServiceActionsController extends AbstractController
                 return new Response('Too many requests', Response::HTTP_TOO_MANY_REQUESTS);
             }
             try {
-                $result = $idempotency->claimOnce($service->getUser(), $request->request->getString('_key'), 'web:'.$admin->getId().':'.$action.':'.$service->getId(), function () use ($service, $action, $amount, $actions, $audit): array {
+                $result = $idempotency->claimOnce($service->getUser(), $request->request->getString('_key'), 'web:'.$admin->getId().':'.$action.':'.$service->getId(), function () use ($service, $action, $amount, $actions, $audit, $admin): array {
+                    $error = null;
                     try {
                         $outcome = match ($action) {
                             'suspend' => $actions->suspend($service),
@@ -70,10 +73,13 @@ final class ServiceActionsController extends AbstractController
                             'add_traffic' => $actions->addTraffic($service, (int) $amount),
                             'resend' => $actions->resend($service) ? ServiceAdminOutcome::DONE : ServiceAdminOutcome::NOT_ALLOWED,
                         };
-                    } catch (\Throwable) {
+                    } catch (\Throwable $exception) {
+                        $error = (new \ReflectionClass($exception))->getShortName();
+                        SafeErrorLog::write(sprintf('[ServiceActionsController] action_failed class=%s service_id=%d action=%s admin_id=%d message="%s"', $error, $service->getId(), $action, $admin->getId(), AdminText::safe(SecretRedactor::redactAccess($exception->getMessage())) ?? '[withheld]'));
                         $outcome = ServiceAdminOutcome::PANEL_FAILED;
                     }
                     $details = ['outcome' => $outcome->value, 'source' => 'web'];
+                    if (null !== $error) { $details['error'] = $error; }
                     if ('extend' === $action) { $details['days'] = $amount; }
                     if ('add_traffic' === $action) { $details['gb'] = $amount; }
                     $audit->record('service.'.$action, 'VpnService', $service->getId(), $details);

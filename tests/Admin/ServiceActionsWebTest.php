@@ -138,4 +138,51 @@ final class ServiceActionsWebTest extends IntegrationTestCase
             self::assertSame('web', $details['source']);
         }
     }
+    public function testThrownActionIsRedactedInLogAndAudited(): void
+    {
+        $module = $this->createMock(\App\Module\Domain\ProductModuleInterface::class);
+        $module->method('type')->willReturn('vpn');
+        $module->method('suspend')->willThrowException(new \RuntimeException('panel failed password=private-password https://example.test/s/private-subscription-token'));
+        self::getContainer()->set(\App\Module\Application\ProductModuleRegistry::class, new \App\Module\Application\ProductModuleRegistry([$module]));
+        $admin = (new AdminUser())->setEmail('ad5-throw-'.bin2hex(random_bytes(4)).'@example.test')->setPassword('unused')->setRoles([AdminUser::ROLE_SUPER_ADMIN]);
+        $this->em->persist($admin);
+        $service = $this->createActiveService($this->createUser());
+        $this->em->flush();
+        $id = (int) $service->getId();
+        $client = new KernelBrowser(self::$kernel); $client->disableReboot(); $client->loginUser($admin, 'main');
+        $url = '/admin/vpn-service/'.$id.'/action/suspend';
+        $crawler = $client->request('GET', $url);
+        $params = [
+            '_token' => $crawler->filter('input[name="_token"]')->attr('value'),
+            '_key' => $crawler->filter('input[name="_key"]')->attr('value'),
+            '_signature' => $crawler->filter('input[name="_signature"]')->attr('value'),
+        ];
+        $log = tempnam(sys_get_temp_dir(), 'ad5-log-');
+        self::assertIsString($log);
+        $previous = ini_get('error_log');
+        ini_set('error_log', $log);
+        try {
+            $client->request('POST', $url, $params);
+            self::assertTrue($client->getResponse()->isRedirect());
+            $text = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+        self::assertStringContainsString('class=RuntimeException', $text);
+        self::assertStringContainsString('service_id='.$id, $text);
+        self::assertStringContainsString('action=suspend', $text);
+        self::assertStringContainsString('admin_id='.$admin->getId(), $text);
+        self::assertStringContainsString('panel failed', $text);
+        self::assertStringNotContainsString('private-password', $text);
+        self::assertStringNotContainsString('private-subscription-token', $text);
+        self::assertStringNotContainsString('https://example.test/s/', $text);
+        $details = $this->em->getConnection()->fetchOne("SELECT details FROM admin_audit_log WHERE action = 'service.suspend' AND target_id = ? ORDER BY id DESC LIMIT 1", [(string) $id]);
+        self::assertIsString($details);
+        $data = json_decode($details, true);
+        self::assertSame('panel_failed', $data['outcome']);
+        self::assertSame('RuntimeException', $data['error']);
+        self::assertStringNotContainsString('private-password', $details);
+        self::assertStringNotContainsString('private-subscription-token', $details);
+    }
 }
