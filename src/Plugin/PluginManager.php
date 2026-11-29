@@ -10,6 +10,7 @@ use App\Payment\Infrastructure\PaymentGatewayRegistry;
 use App\Payment\Plugin\PluginConfigSchemaValidator;
 use App\Plugin\Driver\DriverManifest;
 use App\Plugin\Driver\DriverPluginDoctor;
+use App\Security\AdminAuditLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -43,6 +44,7 @@ final class PluginManager
         private readonly ?DriverPluginDoctor $driverDoctor = null,
         private readonly ModuleAllowList $moduleAllowList = new ModuleAllowList(),
         private readonly bool $driverUploadEnabled = false,
+        private readonly ?AdminAuditLogger $auditLogger = null,
     ) {
     }
 
@@ -259,6 +261,7 @@ final class PluginManager
      */
     public function enable(Plugin $plugin): void
     {
+        $before = $plugin->getStatus();
         $module = $plugin->module();
         if (null !== $module && !$this->moduleAllowList->allows($module)) {
             throw new PluginEnableRefused(sprintf('Module "%s" is not allowed on this install (APP_MODULES_ALLOWED=%s); %s was not enabled.', $module, implode(',', $this->moduleAllowList->modules()), $plugin->getCode()));
@@ -276,7 +279,7 @@ final class PluginManager
                     ->setStatus(Plugin::STATUS_ERROR)
                     ->setErrorMessage($doctor->errorMessage())
                     ->setUpdatedAt(new \DateTimeImmutable());
-                $this->entityManager->flush();
+                $this->flushStateChange($plugin, $before);
 
                 return;
             }
@@ -288,17 +291,40 @@ final class PluginManager
             ->setErrorMessage(null)
             ->setUpdatedAt(new \DateTimeImmutable());
 
-        $this->entityManager->flush();
+        $this->flushStateChange($plugin, $before);
     }
 
     public function disable(Plugin $plugin): void
     {
+        $before = $plugin->getStatus();
         $plugin
             ->setStatus(Plugin::STATUS_DISABLED)
             ->setDisabledAt(new \DateTimeImmutable())
             ->setUpdatedAt(new \DateTimeImmutable());
 
-        $this->entityManager->flush();
+        $this->flushStateChange($plugin, $before);
+    }
+
+    private function flushStateChange(Plugin $plugin, string $before): void
+    {
+        if (null === $plugin->module() || $before === $plugin->getStatus() || null === $this->auditLogger) {
+            $this->entityManager->flush();
+
+            return;
+        }
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+        try {
+            $this->entityManager->flush();
+            $this->auditLogger->recordOrThrow('plugin.state_change', 'Plugin', $plugin->getId(), [
+                'code' => $plugin->getCode(), 'type' => $plugin->getType(),
+                'from' => $before, 'to' => $plugin->getStatus(),
+            ]);
+            $connection->commit();
+        } catch (\Throwable $exception) {
+            $connection->rollBack();
+            throw $exception;
+        }
     }
 
     private function driverDoctor(): DriverPluginDoctor

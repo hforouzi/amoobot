@@ -1963,3 +1963,8 @@ ad3.age.minutes: "%count% min ago"
 ad3.age.hours: "%count% h ago"
 ad3.age.days: "%count% days ago"
 flash.system.webhook_checked: "Webhook status checked."
+'action_confirm.module_disable.title': 'Confirm module or driver disable'
+'action_confirm.module_disable.counts': '%plugin%: %services% active services and %plans% active plans.'
+'action_confirm.module_disable.foundation': 'This changes the plugin row only. Jobs and screens are not gated until later phases.'
+'action_confirm.module_disable.only_module': 'VPN is the only enabled module.'
+'action_confirm.module_disable.mismatch': 'The number did not match the current total. Check the counts and try again.'

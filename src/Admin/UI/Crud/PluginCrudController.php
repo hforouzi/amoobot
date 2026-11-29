@@ -11,6 +11,8 @@ use App\Admin\UI\DashboardController;
 use App\Admin\UI\Support\AdminJsonFormatter;
 use App\Admin\UI\Support\AdminStatusBadge;
 use App\Entity\Plugin;
+use App\Module\Application\DisableImpact;
+use App\MiniApp\Admin\AdminText;
 use App\Plugin\PluginDoctorDispatcher;
 use App\Plugin\PluginEnableRefused;
 use App\Plugin\PluginManager;
@@ -212,14 +214,28 @@ final class PluginCrudController extends AbstractCrudController
     }
 
     #[Route('/admin/plugins/{id}/disable', name: 'admin_plugins_disable', methods: ['GET', 'POST'])]
-    public function disable(Plugin $plugin, Request $request, AdminAuditLogger $auditLogger): Response
+    public function disable(Plugin $plugin, Request $request, AdminAuditLogger $auditLogger, DisableImpact $impact): Response
     {
         $csrf = self::CSRF_PREFIX.'disable_'.$plugin->getId();
+        $counts = $impact->forPlugin($plugin);
         if (!$request->isMethod('POST')) {
+            if (('vpn' === $plugin->getCode() && Plugin::TYPE_PRODUCT_MODULE === $plugin->getType()) || ('sanaei_3xui' === $plugin->getCode() && Plugin::TYPE_VPN_DRIVER === $plugin->getType())) {
+                return $this->confirmProtectedDisable($plugin, $csrf, $counts);
+            }
+            if (null !== $plugin->module()) {
+                return $this->confirmPage('action_confirm.plugin_disable.title', [
+                    ['action_confirm.plugin_disable.body', ['%plugin%' => $plugin->getCode(), '%version%' => $plugin->getVersion()]],
+                    ['action_confirm.module_disable.foundation'],
+                ], $csrf, 'plugin.disable', $this->pluginListUrl(), 'warning');
+            }
             return $this->confirmPlugin($plugin, 'disable', $csrf);
         }
         if (!$this->isCsrfTokenValid($csrf, (string) $request->request->get('_token'))) {
             return $this->invalidToken();
+        }
+
+        if ($counts['confirmation'] && trim(AdminText::latinDigits((string) $request->request->get('confirmName'))) !== (string) ($counts['services'] + $counts['plans'])) {
+            return $this->confirmProtectedDisable($plugin, $csrf, $counts, true);
         }
 
         $this->pluginManager->disable($plugin);
@@ -227,6 +243,23 @@ final class PluginCrudController extends AbstractCrudController
         $this->flash('success', 'flash.plugin.disabled');
 
         return $this->redirect($this->pluginListUrl());
+    }
+
+    /** @param array{services: int, plans: int, onlyModule: bool, confirmation: bool} $counts */
+    private function confirmProtectedDisable(Plugin $plugin, string $csrf, array $counts, bool $mismatch = false): Response
+    {
+        $lines = [
+            ['action_confirm.module_disable.counts', ['%plugin%' => $plugin->getCode(), '%services%' => $counts['services'], '%plans%' => $counts['plans']]],
+            ['action_confirm.module_disable.foundation'],
+        ];
+        if ($counts['onlyModule']) {
+            $lines[] = ['action_confirm.module_disable.only_module'];
+        }
+        if ($mismatch) {
+            $lines[] = ['action_confirm.module_disable.mismatch'];
+        }
+
+        return $this->confirmPage('action_confirm.module_disable.title', $lines, $csrf, 'plugin.disable', $this->pluginListUrl(), 'warning', typedName: $counts['confirmation'] ? (string) ($counts['services'] + $counts['plans']) : null);
     }
 
     private function confirmPlugin(Plugin $plugin, string $action, string $csrf): Response

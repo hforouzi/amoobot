@@ -1963,3 +1963,8 @@ ad3.age.minutes: "%count% دقیقه پیش"
 ad3.age.hours: "%count% ساعت پیش"
 ad3.age.days: "%count% روز پیش"
 flash.system.webhook_checked: "وضعیت وب‌هوک بررسی شد."
+'action_confirm.module_disable.title': 'تأیید غیرفعال‌سازی ماژول یا درایور'
+'action_confirm.module_disable.counts': '%plugin%: تعداد %services% سرویس فعال و %plans% طرح فعال.'
+'action_confirm.module_disable.foundation': 'فعلاً فقط وضعیت افزونه تغییر می‌کند؛ محدودسازی وظایف و صفحات در مراحل بعدی انجام می‌شود.'
+'action_confirm.module_disable.only_module': 'VPN تنها ماژول فعال است.'
+'action_confirm.module_disable.mismatch': 'عدد واردشده با مجموع فعلی مطابقت ندارد. تعداد را بررسی کنید و دوباره تلاش کنید.'
