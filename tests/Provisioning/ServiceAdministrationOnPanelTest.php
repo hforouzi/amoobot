@@ -47,6 +47,32 @@ final class ServiceAdministrationOnPanelTest extends IntegrationTestCase
         $this->em->flush();
     }
 
+    public function testWebExtendAndTrafficSurviveSync(): void
+    {
+        $service = $this->sell();
+        $before = $service->getExpiresAt() ?? self::fail('no expiry');
+        $limit = (int) $service->getTrafficLimitGb();
+        $admin = (new \App\Entity\AdminUser())->setEmail('ad5-panel-'.bin2hex(random_bytes(4)).'@example.test')->setPassword('unused')->setRoles([\App\Entity\AdminUser::ROLE_SUPER_ADMIN]);
+        $this->em->persist($admin); $this->em->flush();
+        $client = new \Symfony\Bundle\FrameworkBundle\KernelBrowser(self::$kernel);
+        $client->disableReboot(); $client->loginUser($admin, 'main');
+        foreach (['extend' => 30, 'add_traffic' => 10] as $action => $amount) {
+            $url = '/admin/vpn-service/'.$service->getId().'/action/'.$action;
+            $crawler = $client->request('GET', $url.'?amount='.$amount);
+            self::assertSame(200, $client->getResponse()->getStatusCode());
+            $client->request('POST', $url, [
+                '_token' => $crawler->filter('input[name="_token"]')->attr('value'),
+                '_key' => $crawler->filter('input[name="_key"]')->attr('value'),
+                '_signature' => $crawler->filter('input[name="_signature"]')->attr('value'),
+                'amount' => (string) $amount,
+            ]);
+            self::assertTrue($client->getResponse()->isRedirect());
+        }
+        $this->sync($service);
+        self::assertEqualsWithDelta($before->modify('+30 days')->getTimestamp(), $this->expiresAt($service), 2);
+        self::assertSame(($limit + 10) * self::GB, (int) $this->client($service)['totalGB']);
+        self::assertSame($limit + 10, (int) $this->row('vpn_service', (int) $service->getId())['traffic_limit_gb']);
+    }
     public function testAnAdminExtendSurvivesTheNextSync(): void
     {
         $service = $this->sell();

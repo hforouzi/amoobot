@@ -49,6 +49,7 @@ final class AdminCrudPermissions
         'admin_vpn_service_retry_move' => AdminPermission::SERVICES_MANAGE,
         // A service's own links (VpnPanelInboundActionsController): support's job, not a panel admin's.
         'admin_vpn_service_regenerate_config' => AdminPermission::SERVICES_ASSIST,
+        'admin_vpn_service_action' => AdminPermission::SERVICES_ASSIST,
     ];
 
     /** Dashboard, login/logout, locale switch: any admin (access_control ^/admin). */
@@ -90,6 +91,7 @@ final class AdminCrudPermissions
             Crud\TelegramAccountCrudController::class => $p(AdminPermission::CUSTOMERS_VIEW, AdminPermission::CUSTOMERS_MANAGE),
             Crud\VpnServiceCrudController::class => $p(AdminPermission::SERVICES_VIEW, AdminPermission::SERVICES_MANAGE, AdminPermission::SERVICES_DELETE),
             \App\Admin\UI\ServicePanelController::class => $p(AdminPermission::SERVICES_VIEW),
+            \App\Admin\UI\ServiceActionsController::class => $p(AdminPermission::SERVICES_ASSIST),
             // "New subscription page link" of a service.
             \App\Admin\UI\SubscriptionPageLinkController::class => $p(AdminPermission::SERVICES_MANAGE),
             // "Delete on panel" of a service.

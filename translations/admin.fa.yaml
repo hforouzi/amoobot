@@ -1972,7 +1972,7 @@ ad4:
   expiry: انقضا
   usage: مصرف
   panel: پنل
-  resend: ارسال دوباره لینک (به زودی)
+  resend: ارسال دوباره لینک
   links: لینک‌ها و کد QR
   qr: کد QR اشتراک
   more: بیشتر
@@ -1983,3 +1983,36 @@ ad4:
     reseller: شناسه نماینده
     apply: اعمال فیلترها
     all: همه
+
+ad5:
+  action:
+    suspend: غیرفعال کردن
+    activate: فعال کردن
+    reset_usage: بازنشانی مصرف
+    extend: تمدید
+    add_traffic: افزایش حجم
+    resend: ارسال دوباره لینک
+  amount: 'مقدار (۱ تا %max%)'
+  preview: بررسی
+  confirm_button: تأیید
+  invalid_amount: مقدار نامعتبر است.
+  resend_requested: درخواست ارسال دوباره پردازش شد.
+  retry_error: این درخواست هنوز قابل تکرار نیست.
+  panel_applied: 'روی پنل %panel% هم اعمال می‌شود. از کیف پول کسر نمی‌شود.'
+  local_only: 'این تغییر به صورت محلی ثبت می‌شود. از کیف پول کسر نمی‌شود.'
+  confirm:
+    extend: 'انقضای جدید: %date%.'
+    add_traffic: 'حجم جدید: %old% + %n% = %new% گیگ.'
+    reset_usage: 'مصرف %used% گیگ صفر می‌شود، روی پنل هم. حجم کل تغییر نمی‌کند.'
+    suspend: 'اتصال مشتری روی پنل %panel% قطع می‌شود تا وقتی دوباره فعال کنید. پیامی به مشتری ارسال نمی‌شود.'
+    activate: 'اتصال روی پنل %panel% دوباره برقرار می‌شود. تاریخ انقضا تغییر نمی‌کند. پیامی به مشتری ارسال نمی‌شود.'
+    resend: 'لینک‌ها در چت تلگرام %customer% دوباره فرستاده می‌شود.'
+  outcome:
+    done: عملیات انجام شد.
+    already_suspended: سرویس قبلاً غیرفعال شده است.
+    already_active: سرویس قبلاً فعال است.
+    already_deleted: سرویس قبلاً حذف شده است.
+    not_allowed: این عملیات ممکن نیست.
+    panel_failed: 'عملیات روی پنل %panel% انجام نشد.'
+    invalid_amount: مقدار نامعتبر است.
+    limit_overflow: حجم بیش از حد مجاز است.

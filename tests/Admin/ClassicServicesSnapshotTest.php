@@ -26,7 +26,8 @@ final class ClassicServicesSnapshotTest extends IntegrationTestCase
             self::assertSame(200, $client->getResponse()->getStatusCode());
             $html = (string) $client->getResponse()->getContent();
             $html = (string) preg_replace("~/admin/customer/[0-9]+~", "/admin/customer/USER_ID", $html);
-            $html = str_replace((string) $service->getId(), 'SERVICE_ID', $html);
+            $parts = preg_split('~(<svg\b.*?</svg>)~s', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+            $html = implode('', array_map(static fn (string $part): string => str_starts_with($part, '<svg') ? $part : str_replace((string) $service->getId(), 'SERVICE_ID', $part), $parts ?: []));
             $html = (string) preg_replace('/(name="(?:[^\"]*token[^\"]*)"[^>]*value=")[^"]*/i', '$1TOKEN', $html);
             $html = (string) preg_replace('~([?&]token=)[^"&]+~', '$1TOKEN', $html);
             $html = (string) preg_replace('~ea_form_fieldset_[A-Z0-9]+~', 'ea_form_fieldset_RANDOM', $html);

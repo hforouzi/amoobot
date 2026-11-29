@@ -112,6 +112,7 @@ final class AdminSections
 
         Crud\VpnServiceCrudController::class => self::SERVICES,
         UI\ServicePanelController::class => self::SERVICES,
+        UI\ServiceActionsController::class => self::SERVICES,
         UI\SubscriptionPageLinkController::class => self::SERVICES,
         UI\ServiceDeleteController::class => self::SERVICES,
         UI\ServiceInboundsController::class => self::SERVICES,
