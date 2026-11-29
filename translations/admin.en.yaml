@@ -1963,3 +1963,23 @@ ad3.age.minutes: "%count% min ago"
 ad3.age.hours: "%count% h ago"
 ad3.age.days: "%count% days ago"
 flash.system.webhook_checked: "Webhook status checked."
+
+ad4:
+  needs_attention: Needs attention
+  service: Service
+  open: Open service
+  close: Close
+  expiry: Expiry
+  usage: Usage
+  panel: Panel
+  resend: Resend link (coming soon)
+  links: Links and QR
+  qr: Subscription QR code
+  more: More
+  move_history: Move history
+  filter:
+    plan: Plan ID
+    panel: Panel ID
+    reseller: Reseller ID
+    apply: Apply filters
+    all: All
