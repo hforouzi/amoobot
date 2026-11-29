@@ -1549,6 +1549,13 @@ PM1b is the smallest diff with the largest blast radius, so it goes alone.
 
 ### 9.1 PM1a notes (what was built, and where it differs from this design)
 
+**PM3b split.** PM3b-1 adds the state lookup and protected, audited plugin controls; it does not gate runtime
+behaviour. PM3b-2 gates jobs and drivers, PM3b-3 gates customer surfaces, and PM3b-4 gates admin surfaces.
+PM3b-1 uses the existing plugin rows and `APP_MODULES_ALLOWED`, so it needs no migration. Missing built-in rows
+retain the pre-PM2b enabled default. The protected VPN and Sanaei controls count active services and plans, and
+require a typed total in the web confirmation or `--force` on the CLI when those counts are nonzero; disabling
+the only enabled VPN module also requires confirmation. The web confirmation states that runtime gating is later.
+
 PM1a is behaviour-neutral: nothing in production calls the new code. `ModuleRegistryUsageGuardTest` fails if any file
 outside `src/Module/` names a registry; PM1b adds settlement to its allow list on purpose. Where the design needs a
 type from a later PR, PM1a took the smallest honest choice or left the method out.

@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Module\Application;
+
+use App\Entity\Plugin;
+use App\Plugin\PluginRegistry;
+use Symfony\Contracts\Service\ResetInterface;
+
+/** State for this request only; missing built-in rows preserve the pre-PM2b behaviour. */
+final class ModuleState implements ResetInterface
+{
+    /** @var array<string, Plugin|null> */
+    private array $rows = [];
+
+    public function __construct(private readonly PluginRegistry $plugins, private readonly ModuleAllowList $allowList)
+    {
+    }
+
+    public function isEnabled(string $module): bool
+    {
+        if (!$this->allowList->allows($module)) {
+            return false;
+        }
+        $row = $this->row($module);
+
+        return null === $row ? in_array($module, ['vpn', 'server'], true)
+            : Plugin::TYPE_PRODUCT_MODULE === $row->getType() && Plugin::STATUS_ENABLED === $row->getStatus();
+    }
+
+    public function isDriverEnabled(string $module, string $driverCode): bool
+    {
+        if (!$this->isEnabled($module)) {
+            return false;
+        }
+        $row = $this->row($driverCode);
+        if (null === $row) {
+            return 'vpn' === $module && in_array($driverCode, ['sanaei_3xui', 'sanaei_3xui_legacy', 'dummy'], true);
+        }
+
+        return $row->module() === $module && $row->isDriver() && Plugin::STATUS_ENABLED === $row->getStatus();
+    }
+
+    /** @return list<string> */
+    public function enabledModules(): array
+    {
+        return array_values(array_filter($this->allowList->modules(), $this->isEnabled(...)));
+    }
+
+    public function reset(): void
+    {
+        $this->rows = [];
+    }
+
+    private function row(string $code): ?Plugin
+    {
+        if (!array_key_exists($code, $this->rows)) {
+            $this->rows[$code] = $this->plugins->findByCode($code);
+        }
+
+        return $this->rows[$code];
+    }
+}
