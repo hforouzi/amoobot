@@ -13,6 +13,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
+use Symfony\Component\Translation\TranslatableMessage;
 
 final class ProtectedPluginControlsTest extends IntegrationTestCase
 {
@@ -67,13 +69,16 @@ final class ProtectedPluginControlsTest extends IntegrationTestCase
         $this->client->request('POST', $url, ['confirmName' => '99'] + $values);
         self::assertSame(200, $this->client->getResponse()->getStatusCode());
         self::assertSame(Plugin::STATUS_ENABLED, $plugin->getStatus());
+        self::assertSame(Plugin::STATUS_ENABLED, $this->em->getConnection()->fetchOne('SELECT status FROM plugin WHERE id = ?', [$plugin->getId()]));
         $this->client->request('POST', $url, ['confirmName' => '1'] + $values);
-        self::assertTrue($this->client->getResponse()->isRedirect());
-        self::assertSame(Plugin::STATUS_DISABLED, $plugin->getStatus());
+        $this->assertDisabledAfterWebPost($plugin);
         $audit = $this->em->getConnection()->fetchAssociative("SELECT * FROM admin_audit_log WHERE action = 'plugin.state_change' ORDER BY id DESC LIMIT 1");
         self::assertIsArray($audit);
         self::assertSame('web', $audit['source']);
         self::assertStringContainsString('disabled', (string) $audit['details']);
+        $action = $this->em->getConnection()->fetchAssociative("SELECT * FROM admin_audit_log WHERE action = 'plugin.disable' ORDER BY id DESC LIMIT 1");
+        self::assertIsArray($action);
+        self::assertSame('web', $action['source']);
     }
 
     #[DataProvider('protectedRows')]
@@ -100,9 +105,11 @@ final class ProtectedPluginControlsTest extends IntegrationTestCase
         $page = $this->client->request('GET', $url);
         $values = $page->filter('[data-action-confirm] form')->form()->getPhpValues();
         $this->client->request('POST', $url, ['confirmName' => '1'] + $values);
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
         self::assertSame(Plugin::STATUS_ENABLED, $plugin->getStatus());
+        self::assertSame(Plugin::STATUS_ENABLED, $this->em->getConnection()->fetchOne('SELECT status FROM plugin WHERE id = ?', [$plugin->getId()]));
         $this->client->request('POST', $url, ['confirmName' => '0'] + $values);
-        self::assertSame(Plugin::STATUS_DISABLED, $plugin->getStatus());
+        $this->assertDisabledAfterWebPost($plugin);
     }
 
     public function testChangedCountRequiresFreshConfirmation(): void
@@ -113,9 +120,29 @@ final class ProtectedPluginControlsTest extends IntegrationTestCase
         $values = $page->filter('[data-action-confirm] form')->form()->getPhpValues();
         $this->createPlan();
         $this->client->request('POST', $url, ['confirmName' => '1'] + $values);
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
         self::assertSame(Plugin::STATUS_ENABLED, $plugin->getStatus());
+        self::assertSame(Plugin::STATUS_ENABLED, $this->em->getConnection()->fetchOne('SELECT status FROM plugin WHERE id = ?', [$plugin->getId()]));
         $this->client->request('POST', $url, ['confirmName' => '2'] + $values);
-        self::assertSame(Plugin::STATUS_DISABLED, $plugin->getStatus());
+        $this->assertDisabledAfterWebPost($plugin);
+    }
+
+    private function assertDisabledAfterWebPost(Plugin $plugin): void
+    {
+        self::assertTrue($this->client->getResponse()->isRedirect('http://localhost/admin/plugin'));
+        $session = $this->client->getRequest()->getSession();
+        self::assertInstanceOf(FlashBagAwareSessionInterface::class, $session);
+        $messages = $session->getFlashBag()->peek('success');
+        self::assertCount(1, $messages);
+        self::assertInstanceOf(TranslatableMessage::class, $messages[0]);
+        self::assertSame('flash.plugin.disabled', $messages[0]->getMessage());
+        $id = $plugin->getId();
+        self::assertSame(Plugin::STATUS_DISABLED, $this->em->getConnection()->fetchOne('SELECT status FROM plugin WHERE id = ?', [$id]));
+        // The browser resets Doctrine between requests, detaching the original test entity.
+        $this->em->clear();
+        $fresh = $this->em->find(Plugin::class, $id);
+        self::assertInstanceOf(Plugin::class, $fresh);
+        self::assertSame(Plugin::STATUS_DISABLED, $fresh->getStatus());
     }
 
     private function plugin(string $code, string $type): Plugin
