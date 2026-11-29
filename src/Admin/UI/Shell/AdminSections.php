@@ -111,6 +111,7 @@ final class AdminSections
         UI\ClaimAdminController::class => self::CUSTOMERS,
 
         Crud\VpnServiceCrudController::class => self::SERVICES,
+        UI\ServicePanelController::class => self::SERVICES,
         UI\SubscriptionPageLinkController::class => self::SERVICES,
         UI\ServiceDeleteController::class => self::SERVICES,
         UI\ServiceInboundsController::class => self::SERVICES,

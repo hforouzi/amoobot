@@ -1968,3 +1968,23 @@ flash.system.webhook_checked: "وضعیت وب‌هوک بررسی شد."
 'action_confirm.module_disable.foundation': 'فعلاً فقط وضعیت افزونه تغییر می‌کند؛ محدودسازی وظایف و صفحات در مراحل بعدی انجام می‌شود.'
 'action_confirm.module_disable.only_module': 'VPN تنها ماژول فعال است.'
 'action_confirm.module_disable.mismatch': 'عدد واردشده با مجموع فعلی مطابقت ندارد. تعداد را بررسی کنید و دوباره تلاش کنید.'
+
+ad4:
+  needs_attention: نیازمند رسیدگی
+  service: سرویس
+  open: نمایش سرویس
+  close: بستن
+  expiry: انقضا
+  usage: مصرف
+  panel: پنل
+  resend: ارسال دوباره لینک (به زودی)
+  links: لینک‌ها و کد QR
+  qr: کد QR اشتراک
+  more: بیشتر
+  move_history: تاریخچه انتقال
+  filter:
+    plan: شناسه پلن
+    panel: شناسه پنل
+    reseller: شناسه نماینده
+    apply: اعمال فیلترها
+    all: همه

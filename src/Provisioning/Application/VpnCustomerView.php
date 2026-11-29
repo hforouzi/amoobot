@@ -9,6 +9,8 @@ use App\Entity\VpnService;
 use App\Subscription\Application\SubscriptionPageView;
 use App\Subscription\Application\SubscriptionPageViewFactory;
 use App\Subscription\Domain\ClientPlatform;
+use App\Shared\Domain\PublicUrlPolicy;
+use App\Bot\Application\QrCodeImage;
 
 /**
  * What a customer sees of one VPN service (VpnProductModule::customerView(), docs/design/product-modules.md 2.2 and
@@ -48,6 +50,28 @@ final class VpnCustomerView
     public function summary(): ?SubscriptionPageView
     {
         return $this->pages->summary($this->service);
+    }
+
+    /**
+     * Read-only admin display: invalid addresses do not trigger customer alerts.
+     *
+     * @return array{subscriptionUrl: ?string, configLinks: list<string>, qrDataUri: ?string}
+     */
+    public function adminAccess(): array
+    {
+        $url = trim((string) $this->service->getSubscriptionUrl());
+        $url = PublicUrlPolicy::isPubliclyUsableUrl($url) ? $url : null;
+        $links = array_values(array_filter($this->configLinkSet('admin_service_panel')->finalLinks, [PublicUrlPolicy::class, 'isPubliclyUsableLink']));
+        $qr = null;
+        if (null !== $url) {
+            try {
+                $qr = 'data:image/svg+xml;base64,'.base64_encode(QrCodeImage::svg($url));
+            } catch (\Throwable) {
+                // The links remain usable if QR generation is unavailable.
+            }
+        }
+
+        return ['subscriptionUrl' => $url, 'configLinks' => $links, 'qrDataUri' => $qr];
     }
 
     /** Fetch the configs from the panel before they are delivered (ServiceConfigDeliveryRefresher). */

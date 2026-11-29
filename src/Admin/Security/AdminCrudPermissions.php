@@ -89,6 +89,7 @@ final class AdminCrudPermissions
             \App\Admin\UI\ClaimAdminController::class => $p(AdminPermission::SERVICES_VIEW, AdminPermission::SERVICES_MANAGE),
             Crud\TelegramAccountCrudController::class => $p(AdminPermission::CUSTOMERS_VIEW, AdminPermission::CUSTOMERS_MANAGE),
             Crud\VpnServiceCrudController::class => $p(AdminPermission::SERVICES_VIEW, AdminPermission::SERVICES_MANAGE, AdminPermission::SERVICES_DELETE),
+            \App\Admin\UI\ServicePanelController::class => $p(AdminPermission::SERVICES_VIEW),
             // "New subscription page link" of a service.
             \App\Admin\UI\SubscriptionPageLinkController::class => $p(AdminPermission::SERVICES_MANAGE),
             // "Delete on panel" of a service.
