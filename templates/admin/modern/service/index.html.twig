@@ -1,0 +1,23 @@
+{% extends 'admin/crud/index_tabs.html.twig' %}
+{% trans_default_domain 'admin' %}
+
+{% block main %}
+<div data-controller="dialog">
+    <form method="get" class="ad4-filters">
+        {% if app.request.query.get('tab') %}<input type="hidden" name="tab" value="{{ app.request.query.get('tab') }}">{% endif %}
+        {% if app.request.query.get('query') %}<input type="hidden" name="query" value="{{ app.request.query.get('query') }}">{% endif %}
+        {% for key in ['plan', 'panel', 'reseller'] %}
+            <label>{{ ('ad4.filter.' ~ key)|trans }} <select name="{{ key }}"><option value="">{{ 'ad4.filter.all'|trans }}</option>{% for option in ad4_filter_options[key] %}<option value="{{ option.id }}" {{ app.request.query.get(key) == option.id ? 'selected' }}>{{ option.name }} (#{{ option.id }})</option>{% endfor %}</select></label>
+        {% endfor %}
+        <button type="submit">{{ 'ad4.filter.apply'|trans }}</button>
+    </form>
+    {{ parent() }}
+    <dialog data-dialog-target="dialog" aria-labelledby="ad4-dialog-title">
+        <div data-dialog-target="content"></div>
+    </dialog>
+</div>
+{% endblock %}
+
+{% block entity_actions %}
+<td class="actions"><a href="{{ path('admin_vpn_service_detail', {entityId: entity.primaryKeyValue}) }}" data-panel-url="{{ path('admin_vpn_service_panel', {id: entity.primaryKeyValue}) }}" data-action="click->dialog#open" aria-label="{{ 'ad4.open'|trans }}">{{ 'ad4.open'|trans }}</a></td>
+{% endblock %}

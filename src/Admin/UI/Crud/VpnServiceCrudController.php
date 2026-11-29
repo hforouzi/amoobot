@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Admin\UI\Crud;
 
 use App\Admin\Application\ServiceTabs;
+use App\Admin\UI\Shell\AdminUiMode;
 use App\Admin\UI\ServiceInboundsController;
 use App\Admin\UI\SubscriptionPageLinkController;
 use App\Admin\UI\Support\AdminFormat;
@@ -67,6 +68,7 @@ class VpnServiceCrudController extends AbstractCrudController
         private readonly PlanInboundDrift $inboundDrift,
         private readonly InboundMoveOverview $moveOverview,
         private readonly InboundMoveSettings $moveSettings,
+        private readonly AdminUiMode $uiMode,
     ) {
     }
 
@@ -85,6 +87,11 @@ class VpnServiceCrudController extends AbstractCrudController
 
     public function configureCrud(Crud $crud): Crud
     {
+        if ($this->uiMode->isModern()) {
+            return $crud->setDefaultSort(['id' => 'DESC'])
+                ->setSearchFields(['id', 'username', 'user.name', 'user.telegramAccount.username'])
+                ->overrideTemplate('crud/index', 'admin/modern/service/index.html.twig');
+        }
         return $crud
             ->setDefaultSort(['id' => 'DESC'])
             ->overrideTemplate('crud/index', 'admin/crud/index_tabs.html.twig');
@@ -100,6 +107,17 @@ class VpnServiceCrudController extends AbstractCrudController
             $moves = $this->movesFilter();
             foreach (self::TABS as $tab) {
                 $tabs[] = ['key' => $tab, 'label' => 'service.tabs.'.$tab, 'url' => $this->generateUrl('admin_vpn_service_index', 'all' === $tab ? [] : ['tab' => $tab]), 'active' => !$notConnected && null === $moves && $tab === $active, 'count' => $counts[$tab]];
+            }
+            if ($this->uiMode->isModern()) {
+                $qb = $this->entityManager->createQueryBuilder()->select('COUNT(entity.id)')->from(VpnService::class, 'entity');
+                ServiceTabs::apply($qb, 'entity', 'all', $this->clock->now());
+                $this->applyNeedsAttention($qb);
+                $tabs[] = ['key' => 'needs_attention', 'label' => 'ad4.needs_attention', 'url' => $this->generateUrl('admin_vpn_service_index', ['tab' => 'needs_attention']), 'active' => 'needs_attention' === $active, 'count' => (int) $qb->getQuery()->getSingleScalarResult()];
+                $responseParameters->set('ad4_filter_options', [
+                    'plan' => $this->entityManager->createQuery('SELECT p.id, p.title AS name FROM App\\Entity\\Plan p ORDER BY p.title')->getArrayResult(),
+                    'panel' => $this->entityManager->createQuery('SELECT p.id, p.title AS name FROM App\\Entity\\VpnPanel p ORDER BY p.title')->getArrayResult(),
+                    'reseller' => $this->entityManager->createQuery('SELECT r.id, COALESCE(r.displayName, u.name) AS name FROM App\\Entity\\Reseller r JOIN r.user u ORDER BY name')->getArrayResult(),
+                ]);
             }
             // Inbound moves (switch on, or a filter link followed): one query for both counts.
             if ($this->moveSettings->enabled() || null !== $moves) {
@@ -213,9 +231,9 @@ class VpnServiceCrudController extends AbstractCrudController
             ...$this->inboundNoticeField($pageName),
             ...$this->inboundMoveField($pageName),
             ...$this->inboundRowsField(),
-            TextField::new('status')->setTemplatePath(AdminFormat::TEMPLATE)->formatValue(fn (mixed $v, ?VpnService $s = null): string => $f->status($v).$this->notConnectedBadge($s))->setDisabled(),
+            TextField::new('status')->setTemplatePath($this->uiMode->isModern() && Crud::PAGE_INDEX === $pageName ? 'admin/modern/service/_status.html.twig' : AdminFormat::TEMPLATE)->formatValue(fn (mixed $v, ?VpnService $s = null): string => $f->status($v).$this->notConnectedBadge($s))->setDisabled(),
             DateTimeField::new('expiresAt')->setTemplatePath(AdminFormat::TEMPLATE)->formatValue(fn (mixed $v): string => $f->expiry($v))->setDisabled(),
-            AdminFormat::field('traffic', static fn (mixed $v, ?VpnService $s): string => null === $s ? '' : $f->traffic($s->getTrafficUsedBytes(), $s->getTrafficLimitBytes()))->onlyOnIndex(),
+            AdminFormat::field('traffic', static fn (mixed $v, ?VpnService $s): string => null === $s ? '' : $f->traffic($s->getTrafficUsedBytes(), $s->getTrafficLimitBytes()))->setTemplatePath($this->uiMode->isModern() ? 'admin/modern/service/_usage.html.twig' : AdminFormat::TEMPLATE)->onlyOnIndex(),
             DateTimeField::new('lastUsageSyncedAt')->hideOnForm()->setTemplatePath(AdminFormat::TEMPLATE)->formatValue(fn (mixed $v): string => $f->relative($v)),
 
             // Detail page and form. Every field of the form is disabled (Symfony ignores what is posted for it): each one
@@ -263,6 +281,19 @@ class VpnServiceCrudController extends AbstractCrudController
             ->leftJoin('entity.order', 'listOrder')->addSelect('listOrder')
             ->leftJoin('listOrder.plan', 'listPlan')->addSelect('listPlan')
             ->leftJoin('entity.panel', 'listPanel')->addSelect('listPanel');
+
+        if ($this->uiMode->isModern()) {
+            $request = $this->requestStack->getCurrentRequest();
+            foreach (['plan' => 'listPlan.id', 'panel' => 'listPanel.id', 'reseller' => 'IDENTITY(entity.soldByReseller)'] as $key => $expression) {
+                $value = $request?->query->get($key);
+                if (is_string($value) && ctype_digit($value) && (int) $value > 0) {
+                    $queryBuilder->andWhere($expression.' = :ad4_'.$key)->setParameter('ad4_'.$key, (int) $value);
+                }
+            }
+            if ('needs_attention' === $this->currentTab()) {
+                $this->applyNeedsAttention($queryBuilder);
+            }
+        }
 
         if ($this->notConnectedFilter()) {
             $queryBuilder
@@ -475,6 +506,13 @@ class VpnServiceCrudController extends AbstractCrudController
 
     private function currentTab(): string
     {
-        return ServiceTabs::normalize((string) $this->requestStack->getCurrentRequest()?->query->get('tab', 'all'));
+        $allowed = $this->uiMode->isModern() ? [...ServiceTabs::TABS, 'needs_attention'] : ServiceTabs::TABS;
+        return ServiceTabs::normalize((string) $this->requestStack->getCurrentRequest()?->query->get('tab', 'all'), $allowed);
+    }
+
+    private function applyNeedsAttention(QueryBuilder $queryBuilder): void
+    {
+        $queryBuilder->andWhere(sprintf("(entity.status = 'provisioning_failed' OR %s OR EXISTS (SELECT attentionInbound.id FROM %s attentionInbound WHERE attentionInbound.service = entity AND attentionInbound.status IN (:attentionStatuses)))", InboundMoveOverview::listFilterDql('failed', 'entity'), VpnServiceInbound::class))
+            ->setParameter('attentionStatuses', ServiceInboundCounts::NOT_CONNECTED);
     }
 }

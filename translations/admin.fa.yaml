@@ -1963,3 +1963,23 @@ ad3.age.minutes: "%count% دقیقه پیش"
 ad3.age.hours: "%count% ساعت پیش"
 ad3.age.days: "%count% روز پیش"
 flash.system.webhook_checked: "وضعیت وب‌هوک بررسی شد."
+
+ad4:
+  needs_attention: نیازمند رسیدگی
+  service: سرویس
+  open: نمایش سرویس
+  close: بستن
+  expiry: انقضا
+  usage: مصرف
+  panel: پنل
+  resend: ارسال دوباره لینک (به زودی)
+  links: لینک‌ها و کد QR
+  qr: کد QR اشتراک
+  more: بیشتر
+  move_history: تاریخچه انتقال
+  filter:
+    plan: شناسه پلن
+    panel: شناسه پنل
+    reseller: شناسه نماینده
+    apply: اعمال فیلترها
+    all: همه

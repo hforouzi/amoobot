@@ -1,0 +1,3 @@
+{% set used = entity.instance.trafficUsedBytes ?? 0 %}
+{% set limit = entity.instance.trafficLimitBytes %}
+{% if limit and limit > 0 %}{% set percent = min(100, (used * 100 / limit)|round(0, 'floor')) %}<progress max="100" value="{{ percent }}">{{ percent }}%</progress> {{ percent }}%{% else %}—{% endif %}

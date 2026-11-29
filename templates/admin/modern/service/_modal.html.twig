@@ -1,0 +1,25 @@
+{% trans_default_domain 'admin' %}
+<header><h2 id="ad4-dialog-title">{{ 'ad4.service'|trans }} #{{ service.id }} · {{ service.user.name }}{% if service.user.telegramAccount and service.user.telegramAccount.username %} · @{{ service.user.telegramAccount.username }}{% endif %} · {{ summary ? summary.planName : '' }}</h2>
+<button type="button" data-dialog-close data-action="dialog#close" aria-label="{{ 'ad4.close'|trans }}">×</button></header>
+<span class="ad4-status">{{ ('status.' ~ service.status)|trans }}</span>
+<div class="ad4-tiles">
+    <section><h3>{{ 'ad4.expiry'|trans }}</h3><p>{{ service.expiresAt ? service.expiresAt|date('Y-m-d H:i') : '—' }}</p></section>
+    <section><h3>{{ 'ad4.usage'|trans }}</h3>{% if summary and summary.usedPercent is not null %}<progress max="100" value="{{ summary.usedPercent }}">{{ summary.usedPercent }}%</progress> {{ summary.usedPercent }}%{% else %}—{% endif %}</section>
+    <section><h3>{{ 'ad4.panel'|trans }}</h3><p>{{ service.panel ? service.panel.title : '—' }}</p></section>
+</div>
+{% if is_granted('PERM_SERVICES_ASSIST') %}<button type="button" disabled>{{ 'ad4.resend'|trans }}</button>{% endif %}
+{% if manage %}
+    {% if access %}<section data-ad4-links><h3>{{ 'ad4.links'|trans }}</h3>
+        {% if access.subscriptionUrl %}<a href="{{ access.subscriptionUrl }}">{{ access.subscriptionUrl }}</a>{% endif %}
+        {% for link in access.configLinks %}<p><code dir="ltr">{{ link }}</code></p>{% endfor %}
+        {% if access.qrDataUri %}<img src="{{ access.qrDataUri }}" alt="{{ 'ad4.qr'|trans }}">{% endif %}
+    </section>{% endif %}
+    <details data-ad4-more><summary>{{ 'ad4.more'|trans }}</summary>
+        <a data-action="dialog#confirm" href="{{ path('admin_vpn_service_regenerate_config', {id: service.id}) }}">{{ 'action.regenerate_config'|trans }}</a>
+        <a href="{{ path('admin_claims_service', {id: service.id}) }}">{{ 'action.claims_history'|trans }}</a>
+        <a href="{{ path('admin_vpn_service_detail', {entityId: service.id}) }}">{{ 'action.rotate_page_link'|trans }}</a>
+        <a href="{{ path('admin_vpn_service_detail', {entityId: service.id}) }}">{{ 'action.retry_attach'|trans }}</a>
+        <a href="{{ path('admin_vpn_service_detail', {entityId: service.id}) }}">{{ 'ad4.move_history'|trans }}</a>
+    </details>
+    {% if is_granted('PERM_SERVICES_DELETE') %}<section data-ad4-danger><a data-action="dialog#confirm" href="{{ path('admin_vpn_service_delete_on_panel', {id: service.id}) }}">{{ 'action.delete_on_panel'|trans }}</a></section>{% endif %}
+{% endif %}
