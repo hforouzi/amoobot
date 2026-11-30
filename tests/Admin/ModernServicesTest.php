@@ -31,7 +31,9 @@ final class ModernServicesTest extends IntegrationTestCase
         $html = (string) $client->getResponse()->getContent();
         if (getenv('AD4_CAPTURE')) { file_put_contents(sys_get_temp_dir().'/ad4-support.html', $html); }
         self::assertStringNotContainsString('example.com/sub/example', $html);
-        self::assertStringNotContainsString('<a ', $html);
+        self::assertStringContainsString('/action/resend', $html);
+        self::assertStringNotContainsString('/action/suspend', $html);
+        self::assertSame(1, substr_count($html, '<a '));
         self::assertStringNotContainsString('<img ', $html);
         self::assertStringNotContainsString('data-ad4-more', $html);
         self::assertStringNotContainsString('data-ad4-danger', $html);

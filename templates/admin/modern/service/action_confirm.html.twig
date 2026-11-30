@@ -1,0 +1,4 @@
+{% extends '@EasyAdmin/page/content.html.twig' %}
+{% trans_default_domain 'admin' %}
+{% block content_title %}{{ ('ad5.action.' ~ action)|trans }}{% endblock %}
+{% block main %}{% include 'admin/modern/service/_action_confirm.html.twig' %}{% endblock %}

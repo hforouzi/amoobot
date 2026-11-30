@@ -7,8 +7,9 @@
     <section><h3>{{ 'ad4.usage'|trans }}</h3>{% if summary and summary.usedPercent is not null %}<progress max="100" value="{{ summary.usedPercent }}">{{ summary.usedPercent }}%</progress> {{ summary.usedPercent }}%{% else %}—{% endif %}</section>
     <section><h3>{{ 'ad4.panel'|trans }}</h3><p>{{ service.panel ? service.panel.title : '—' }}</p></section>
 </div>
-{% if is_granted('PERM_SERVICES_ASSIST') %}<button type="button" disabled>{{ 'ad4.resend'|trans }}</button>{% endif %}
+{% if is_granted('PERM_SERVICES_ASSIST') %}<a data-action="dialog#confirm" href="{{ path('admin_vpn_service_action', {id: service.id, action: 'resend'}) }}">{{ 'ad4.resend'|trans }}</a>{% endif %}
 {% if manage %}
+    {% for action in ['extend', 'add_traffic', 'reset_usage', service.status == 'suspended' ? 'activate' : 'suspend'] %}<a data-action="dialog#confirm" href="{{ path('admin_vpn_service_action', {id: service.id, action: action}) }}">{{ ('ad5.action.' ~ action)|trans }}</a>{% endfor %}
     {% if access %}<section data-ad4-links><h3>{{ 'ad4.links'|trans }}</h3>
         {% if access.subscriptionUrl %}<a href="{{ access.subscriptionUrl }}">{{ access.subscriptionUrl }}</a>{% endif %}
         {% for link in access.configLinks %}<p><code dir="ltr">{{ link }}</code></p>{% endfor %}

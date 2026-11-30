@@ -1977,7 +1977,7 @@ ad4:
   expiry: Expiry
   usage: Usage
   panel: Panel
-  resend: Resend link (coming soon)
+  resend: Resend link
   links: Links and QR
   qr: Subscription QR code
   more: More
@@ -1988,3 +1988,36 @@ ad4:
     reseller: Reseller ID
     apply: Apply filters
     all: All
+
+ad5:
+  action:
+    suspend: Suspend
+    activate: Activate
+    reset_usage: Reset usage
+    extend: Extend
+    add_traffic: Add traffic
+    resend: Resend link
+  amount: 'Amount (1–%max%)'
+  preview: Review
+  confirm_button: Confirm
+  invalid_amount: Invalid amount.
+  resend_requested: Resend request processed.
+  retry_error: This request cannot be repeated yet.
+  panel_applied: 'The change is also applied on panel %panel%. No money is deducted from the wallet.'
+  local_only: 'This change is recorded locally. No money is deducted from the wallet.'
+  confirm:
+    extend: 'New expiry: %date%.'
+    add_traffic: 'New traffic: %old% + %n% = %new% GB.'
+    reset_usage: 'Usage of %used% GB will be reset on the panel too. The total limit does not change.'
+    suspend: 'The customer connection on panel %panel% will be cut until reactivated. No customer notification is sent.'
+    activate: 'The connection on panel %panel% will be restored. The expiry does not change. No customer notification is sent.'
+    resend: 'Links will be sent again to %customer% in Telegram.'
+  outcome:
+    done: Action completed.
+    already_suspended: The service is already suspended.
+    already_active: The service is already active.
+    already_deleted: The service is already deleted.
+    not_allowed: This action is not available.
+    panel_failed: 'The action on panel %panel% failed.'
+    invalid_amount: Invalid amount.
+    limit_overflow: The traffic limit is too large.
