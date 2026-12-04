@@ -99,8 +99,6 @@ final class MiniAppCustomerController extends AbstractController
             'service' => $service,
             'view' => $view,
             'pageUrl' => $actions->pageUrl,
-            // A plan with several inbounds (switch on): "Servers: N", never which ones; null for every other service.
-            'servers' => $customerView->servers(),
             'canRenew' => $actions->has(CustomerActions::RENEW),
             'canAddTraffic' => $actions->has(CustomerActions::ADD_TRAFFIC),
         ]);

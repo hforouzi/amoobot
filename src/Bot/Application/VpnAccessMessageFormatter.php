@@ -17,14 +17,19 @@ final class VpnAccessMessageFormatter
         private readonly FinalConfigLinkProvider $finalConfigLinkProvider,
         private readonly CustomerAccessGuard $accessGuard,
         private readonly LinksUpdatingNotice $linksUpdatingNotice,
+        private readonly BotTextResolver $texts,
     ) {
     }
 
     /**
+     * The headline (null: the bot template service.delivery.headline) and the fixed texts (service.delivery.*) are
+     * editable in Bot Content; they are sent as HTML, so they are escaped here.
+     *
      * @return list<string>
      */
-    public function formatServiceAccessMessages(VpnService $service, string $headline = '✅ سرویس شما آماده شد', string $sourceFlow = 'telegram_access_message'): array
+    public function formatServiceAccessMessages(VpnService $service, ?string $headline = null, string $sourceFlow = 'telegram_access_message'): array
     {
+        $headline ??= $this->texts->message('service.delivery.headline');
         $subscriptionUrl = (string) $this->accessGuard->subscriptionUrl($service);
         $subscriptionWithheld = '' === $subscriptionUrl && '' !== trim((string) ($service->getSubscriptionUrl() ?? ''));
         $linkSet = $this->finalConfigLinkProvider->getFinalLinkSetForService($service, $sourceFlow);
@@ -38,22 +43,22 @@ final class VpnAccessMessageFormatter
                 return [$subscriptionWithheld ? CustomerAccessGuard::SUPPORT_NOTICE."\n\n⏳ ".$updating : '⏳ '.$updating];
             }
 
-            return [$subscriptionWithheld ? CustomerAccessGuard::SUPPORT_NOTICE : 'سرویس ساخته شد، اما لینک دسترسی پیدا نشد. لطفاً با پشتیبانی تماس بگیرید.'];
+            return [$subscriptionWithheld ? CustomerAccessGuard::SUPPORT_NOTICE : $this->text('service.delivery.no_access')];
         }
 
         $header = [
             $this->html($headline),
             '',
-            'نام سرویس:',
+            $this->text('service.delivery.name_label'),
             $this->code($this->serviceName($service)),
         ];
 
         if ('' !== $subscriptionUrl) {
             $header[] = '';
-            $header[] = '🔗 لینک اشتراک:';
-            $header[] = sprintf('<a href="%s">باز کردن لینک اشتراک</a>', $this->attr($subscriptionUrl));
+            $header[] = $this->text('service.delivery.subscription_label');
+            $header[] = sprintf('<a href="%s">%s</a>', $this->attr($subscriptionUrl), $this->text('service.delivery.subscription_open'));
             $header[] = '';
-            $header[] = 'برای کپی:';
+            $header[] = $this->text('service.delivery.copy_label');
             $header[] = $this->code($subscriptionUrl);
         } elseif ($subscriptionWithheld) {
             $header[] = '';
@@ -69,19 +74,20 @@ final class VpnAccessMessageFormatter
         }
 
         $messages = [];
-        $current = implode("\n", [...$header, '', '⚙️ کانفیگ‌ها:']);
+        $configsLabel = $this->text('service.delivery.configs_label');
+        $current = implode("\n", [...$header, '', $configsLabel]);
         foreach ($configLinks as $index => $configUrl) {
             $block = sprintf(
-                "%d. <a href=\"%s\">کانفیگ %s</a>\n%s",
+                "%d. <a href=\"%s\">%s</a>\n%s",
                 $index + 1,
                 $this->attr($configUrl),
-                $this->persianNumber($index + 1),
+                $this->text('service.delivery.config_link', ['config' => ['number' => $index + 1, 'numberFa' => $this->persianNumber($index + 1)]]),
                 $this->code($configUrl)
             );
 
             if (mb_strlen($current."\n\n".$block) > self::MAX_MESSAGE_LENGTH) {
                 $messages[] = $current;
-                $current = "⚙️ کانفیگ‌ها:\n\n".$block;
+                $current = $configsLabel."\n\n".$block;
                 continue;
             }
 
@@ -134,6 +140,16 @@ final class VpnAccessMessageFormatter
         }
 
         return $chunks;
+    }
+
+    /**
+     * A fixed text of the access message (bot template), escaped for HTML.
+     *
+     * @param array<string, mixed> $variables
+     */
+    private function text(string $key, array $variables = []): string
+    {
+        return $this->html($this->texts->message($key, $variables));
     }
 
     private function html(string $value): string

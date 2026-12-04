@@ -132,7 +132,11 @@ class ServiceManagementService
         $this->telegramApiClient->sendMessage($chatId, 'آخرین سرویسها:', $this->keyboardFactory->adminServicesList($serviceIds));
     }
 
-    public function showUserServiceDetail(TelegramAccount $account, int $serviceId, string $chatId, string $callbackId): void
+    /**
+     * "View service": the card only. $withAccessMessages also sends the subscription link and configs after it, for a
+     * flow that just changed them (the claim owner's "reset my connection links").
+     */
+    public function showUserServiceDetail(TelegramAccount $account, int $serviceId, string $chatId, string $callbackId, bool $withAccessMessages = false): void
     {
         $service = $this->entityManager->getRepository(VpnService::class)->find($serviceId);
         if (!$service instanceof VpnService) {
@@ -154,7 +158,7 @@ class ServiceManagementService
         }
 
         $this->acknowledgeCallback($callbackId);
-        $this->sendUserServiceDetail($chatId, $service, 'telegram_user_service_detail');
+        $this->sendUserServiceDetail($chatId, $service, 'telegram_user_service_detail', $withAccessMessages);
     }
 
     /**
@@ -224,7 +228,7 @@ class ServiceManagementService
         if ('' === $subscriptionUrl && '' !== trim((string) $service->getSubscriptionUrl())) {
             // Stored but not reachable by a client: the access message says so (contact support) and carries any usable link.
             $this->acknowledgeCallback($callbackId);
-            $this->sendAccessMessages($chatId, $view, '✅ سرویس شما آماده شد', 'telegram_subscription_withheld');
+            $this->sendAccessMessages($chatId, $view, 'telegram_subscription_withheld');
             $this->debugLog(sprintf('service_subscription_withheld service_id=%d', $serviceId));
 
             return;
@@ -233,7 +237,7 @@ class ServiceManagementService
             $this->showPopupOrMessage($chatId, $callbackId, 'لینک اشتراک برای این سرویس موجود نیست.', 'missing_subscription_url');
             $configLinkSet = $view->configLinkSet('telegram_subscription_fallback_config');
             if ([] !== $configLinkSet->finalLinks) {
-                $this->sendAccessMessages($chatId, $view, '✅ سرویس شما آماده شد', 'telegram_subscription_fallback_config');
+                $this->sendAccessMessages($chatId, $view, 'telegram_subscription_fallback_config');
                 $this->debugLog(sprintf(
                     'service_subscription_fallback_configs service_id=%d raw_link_count=%d formatted_link_count=%d final_sent_count=%d dropped_duplicate_count=%d',
                     $serviceId,
@@ -244,14 +248,14 @@ class ServiceManagementService
                 ));
             } elseif ($configLinkSet->linksPending) {
                 // The display guard (plan-inbound-change.md 5.5): no config, the customer is told the links are being updated.
-                $this->sendAccessMessages($chatId, $view, '✅ سرویس شما آماده شد', 'telegram_subscription_fallback_config');
+                $this->sendAccessMessages($chatId, $view, 'telegram_subscription_fallback_config');
             }
 
             return;
         }
 
         $this->acknowledgeCallback($callbackId);
-        $this->sendAccessMessages($chatId, $view, '✅ سرویس شما آماده شد', 'telegram_subscription_only');
+        $this->sendAccessMessages($chatId, $view, 'telegram_subscription_only');
         $this->debugLog(sprintf('service_subscription_sent service_id=%d user_id=%d', $serviceId, $account->getUser()->getId()));
     }
 
@@ -286,7 +290,7 @@ class ServiceManagementService
         }
 
         $this->acknowledgeCallback($callbackId);
-        $this->sendAccessMessages($chatId, $view, '✅ سرویس شما آماده شد', 'telegram_resend_config');
+        $this->sendAccessMessages($chatId, $view, 'telegram_resend_config');
         $this->debugLog(sprintf(
             'service_resend_config service_id=%d actor_user_id=%d admin_mode=%s raw_link_count=%d formatted_link_count=%d final_sent_count=%d dropped_duplicate_count=%d',
             $serviceId,
@@ -1509,53 +1513,44 @@ class ServiceManagementService
         return null;
     }
 
+    /**
+     * The customer's card (bot template service.detail, editable in Bot Content). A value that is not there is passed
+     * empty, so its line is left out (omitEmptyLines). No server count or connection state: that is for the admin only.
+     */
     private function formatServiceDetailForUser(VpnService $service, VpnCustomerView $view): string
     {
         $inbound = $service->getInbound();
-        $limit = $this->formatTrafficLimit($service);
-        $used = $this->formatTrafficUsed($service);
-        $remaining = $this->formatTrafficRemaining($service);
         $ipLimit = $service->getIpLimit();
+        $subscriptionUrl = $view->subscriptionUrl() ?? ('' !== trim((string) $service->getSubscriptionUrl()) ? CustomerAccessGuard::SUPPORT_NOTICE : '');
 
-        return sprintf(
-            "سرویس #%d\nوضعیت: %s\nسرور/کشور: %s%s\nپروتکل/شبکه/امنیت: %s / %s / %s\nتاریخ انقضا: %s\nحجم کل: %s\nمصرف: %s\nباقیمانده: %s\nآخرین بروزرسانی مصرف: %s\nمحدودیت IP: %s\nلینک اشتراک: %s",
-            $service->getId(),
-            $this->statusLabel($service->getStatus()),
-            sprintf('%s / %s', $inbound?->getHost() ?? '-', $inbound?->getCountry() ?? '-'),
-            $this->serverCountLines($view),
-            $inbound?->getProtocol() ?? '-',
-            $inbound?->getNetwork() ?? '-',
-            $inbound?->getSecurity() ?? '-',
-            $service->getExpiresAt()?->format('Y-m-d H:i:s') ?? 'نامحدود',
-            $limit,
-            $used,
-            $remaining,
-            $service->getLastUsageSyncedAt()?->format('Y-m-d H:i:s') ?? '-',
-            null === $ipLimit ? 'پیشفرض/نامحدود' : (string) $ipLimit,
-            $view->subscriptionUrl() ?? ('' !== trim((string) $service->getSubscriptionUrl()) ? CustomerAccessGuard::SUPPORT_NOTICE : '-')
-        );
+        return $this->botTextResolver->message('service.detail', [
+            'service' => [
+                'id' => (int) ($service->getId() ?? 0),
+                'status' => $this->statusLabel($service->getStatus()),
+                'server' => $this->optional($inbound?->getHost()),
+                'country' => $this->optional($inbound?->getCountry()),
+                'protocol' => $this->optional($inbound?->getProtocol()),
+                'network' => $this->optional($inbound?->getNetwork()),
+                'security' => $this->optional($inbound?->getSecurity()),
+                'expiresAt' => $service->getExpiresAt()?->format('Y-m-d H:i:s') ?? 'نامحدود',
+                'trafficTotal' => $this->optional($this->formatTrafficLimit($service)),
+                'trafficUsed' => $this->optional($this->formatTrafficUsed($service)),
+                'trafficRemaining' => $this->optional($this->formatTrafficRemaining($service)),
+                'lastSyncAt' => $service->getLastUsageSyncedAt()?->format('Y-m-d H:i:s') ?? '',
+                'ipLimit' => null === $ipLimit ? 'پیشفرض/نامحدود' : (string) $ipLimit,
+                'subscriptionUrl' => $subscriptionUrl,
+                // The display guard (plan-inbound-change.md 5.5): the configs are being updated. Plain text, as written.
+                'linksNotice' => $view->configLinkSet('telegram_user_service_detail')->linksPending ? '⏳ '.$this->linksUpdatingNotice->text() : '',
+            ],
+        ], omitEmptyLines: true);
     }
 
-    /**
-     * A plan with several inbounds (switch on): how many servers the service has, and a neutral note while some are
-     * not connected: still being connected (retried automatically), or "contact support" once the retry will not try
-     * them any more (M2c F10). Never which ones, where or why. Empty for every other service, so its text stays as it was.
-     */
-    private function serverCountLines(VpnCustomerView $view): string
+    /** A card value: '' when there is none (or only the old "-"), so the template leaves its line out. */
+    private function optional(?string $value): string
     {
-        $servers = $view->servers();
-        if (null === $servers) {
-            return '';
-        }
-        $lines = sprintf("\nتعداد سرورها: %d", $servers['total']);
-        if ($servers['retrying'] > 0) {
-            $lines .= sprintf("\n%d سرور هنوز در حال اتصال است و خودکار اضافه می‌شود.", $servers['retrying']);
-        }
-        if ($servers['stuck'] > 0) {
-            $lines .= sprintf("\n%d سرور هنوز وصل نشده است؛ لطفاً با پشتیبانی تماس بگیرید.", $servers['stuck']);
-        }
+        $value = trim((string) $value);
 
-        return $lines;
+        return '-' === $value ? '' : $value;
     }
 
     /**
@@ -1563,7 +1558,7 @@ class ServiceManagementService
      * drawn by the bot's keyboard. The module's rules are the ones this method had (renewal, extra traffic and the
      * page button not for a deleted service; new connection links for a claim-link owner, D4).
      */
-    private function sendUserServiceDetail(string $chatId, VpnService $service, string $sourceFlow): void
+    private function sendUserServiceDetail(string $chatId, VpnService $service, string $sourceFlow, bool $withAccessMessages = false): void
     {
         $module = $this->productModules->forService($service);
         $view = $module->customerView($service);
@@ -1585,12 +1580,16 @@ class ServiceManagementService
             )
         );
 
+        // The card only: the configs go out with the delivery after purchase, on "resend config" / subscription / QR,
+        // and after a link reset ($withAccessMessages).
+        if (!$withAccessMessages) {
+            return;
+        }
         $configLinkSet = $view->configLinkSet($sourceFlow);
         if ([] === $configLinkSet->finalLinks && !$configLinkSet->linksPending) {
             return;
         }
-
-        $this->sendAccessMessages($chatId, $view, '✅ سرویس شما آماده شد', $sourceFlow);
+        $this->sendAccessMessages($chatId, $view, $sourceFlow);
         $this->debugLog(sprintf(
             'service_detail_configs service_id=%d source_flow=%s raw_link_count=%d formatted_link_count=%d final_sent_count=%d dropped_duplicate_count=%d',
             $service->getId() ?? 0,
@@ -1602,9 +1601,10 @@ class ServiceManagementService
         ));
     }
 
-    private function sendAccessMessages(string $chatId, VpnCustomerView $view, string $headline, string $sourceFlow): void
+    /** The access messages (headline and fixed texts: the bot templates service.delivery.*). */
+    private function sendAccessMessages(string $chatId, VpnCustomerView $view, string $sourceFlow): void
     {
-        foreach ($view->accessMessages($headline, $sourceFlow) as $message) {
+        foreach ($view->accessMessages(null, $sourceFlow) as $message) {
             $this->telegramApiClient->sendHtmlMessage($chatId, $message);
         }
     }

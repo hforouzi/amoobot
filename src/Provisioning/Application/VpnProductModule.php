@@ -34,7 +34,8 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
  *   suspendTrafficExhaustedServices() ('traffic'), as they stand: the batch query and the per-service driver calls
  *   stay there, and that path always resolves a driver. The two suspend paths are not unified (design 2.4).
  * - customerView: a VpnCustomerView over SubscriptionPageViewFactory, FinalConfigLinkProvider,
- *   VpnAccessMessageFormatter, ServiceConfigDeliveryRefresher, CustomerAccessGuard and ServiceInboundCounts.
+ *   VpnAccessMessageFormatter, ServiceConfigDeliveryRefresher and CustomerAccessGuard (no server count or connection
+ *   state: that is for the admin only).
  * - customerActions: the rules the bot's keyboard and the Mini App's service view used, each kept as it was (the two
  *   lists are not unified, design 2.4).
  * - runCustomerAction: the bot's delivery into the customer's chat (ServiceManagementService::sendSubscription(),
@@ -60,7 +61,6 @@ final class VpnProductModule implements ProductModuleInterface
         private readonly VpnAccessMessageFormatter $accessMessages,
         private readonly ServiceConfigDeliveryRefresher $deliveryRefresher,
         private readonly CustomerAccessGuard $accessGuard,
-        private readonly ServiceInboundCounts $inboundCounts,
         private readonly SubscriptionPageUrl $pageUrl,
         private readonly SalesSettingsProvider $salesSettings,
         private readonly TrafficAddonSettingsProvider $trafficAddonSettings,
@@ -118,7 +118,7 @@ final class VpnProductModule implements ProductModuleInterface
 
     public function customerView(VpnService $service): VpnCustomerView
     {
-        return new VpnCustomerView($service, $this->pages, $this->configLinks, $this->accessMessages, $this->deliveryRefresher, $this->accessGuard, $this->inboundCounts);
+        return new VpnCustomerView($service, $this->pages, $this->configLinks, $this->accessMessages, $this->deliveryRefresher, $this->accessGuard);
     }
 
     public function customerActions(VpnService $service, string $channel): CustomerActions

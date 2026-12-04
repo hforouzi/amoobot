@@ -102,10 +102,12 @@ final class InboundMoveDisplayGuardTest extends IntegrationTestCase
             self::assertStringNotContainsString('data-links-updating', $surfaces[$where], $where);
             self::assertStringContainsString(htmlspecialchars($fresh[0], ENT_QUOTES), $surfaces[$where], $where.': the refreshed configs are back');
         }
-        foreach (['bot detail', 'bot configs', 'renewal confirmation'] as $where) {
+        foreach (['bot configs', 'renewal confirmation'] as $where) {
             self::assertStringNotContainsString($this->text('fa'), $surfaces[$where], $where);
             self::assertStringContainsString(htmlspecialchars($fresh[0], ENT_QUOTES | ENT_SUBSTITUTE), $surfaces[$where], $where.': the refreshed configs are back');
         }
+        self::assertStringNotContainsString($this->text('fa'), $surfaces['bot detail']);
+        self::assertStringNotContainsString(htmlspecialchars($fresh[0], ENT_QUOTES | ENT_SUBSTITUTE), $surfaces['bot detail'], 'bot detail: the card only, the configs come with "resend config"');
         self::assertStringNotContainsString($this->text('fa'), $surfaces['admin detail']);
         self::assertSame([], $this->fake->requests, 'still no panel call on view');
     }
@@ -205,7 +207,9 @@ final class InboundMoveDisplayGuardTest extends IntegrationTestCase
                 }
             }
         }
-        self::assertStringContainsString('⏳ <b id="x">being & updated</b>', $surfaces['admin detail'], 'the admin detail is plain text: shown as written, not as markup');        foreach (['page fa', 'page en', 'mini app fa', 'payment return', 'bot detail', 'bot configs', 'renewal confirmation'] as $where) {
+        foreach (['admin detail', 'bot detail'] as $where) {
+            self::assertStringContainsString('⏳ <b id="x">being & updated</b>', $surfaces[$where], $where.': plain text, shown as written, not as markup');
+        }        foreach (['page fa', 'page en', 'mini app fa', 'payment return', 'bot configs', 'renewal confirmation'] as $where) {
             self::assertStringContainsString('&lt;b id=&quot;x&quot;&gt;being &amp; updated&lt;/b&gt;', $content = $surfaces[$where], $where.': escaped once');
         }
     }

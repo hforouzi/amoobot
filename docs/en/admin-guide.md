@@ -256,11 +256,8 @@ carries every attached inbound.
   is (or that the attempts are used up); the panel page and `app:panel:doctor <panel id>` count the not attached ones.
 - **How to retry by hand:** "Retry attach" on the service page (SERVICES_MANAGE), at any time; it ignores the back-off
   and the attempt limit.
-- **Customers** (bot service detail, Mini App service page): "Servers: N" and, for the ones not attached, either "1
-  server is still being connected and will be added automatically" (the scheduled retry will still try it) or "1 server
-  is not connected yet. Please contact support." (its attempts are used up, a re-attach loop was stopped, the scheduled
-  retry is off, or the service's panel is not in modern mode so no automatic retry runs). Never which one, where or
-  why. Services without additional inbounds look as before.
+- **Customers** (bot service detail, Mini App service page): nothing of it. The number of servers and whether one is
+  still being connected are internal state, shown to the admin only (list badge, service page, panel page, doctor).
 - **How to disable:** untick `plans.attach_retry_enabled` (no retry, no check; the alerts still go out), or turn the
   switch `plans.multi_inbound_enabled` off (the job then reads and changes nothing, and nothing is shown).
 
