@@ -33,6 +33,8 @@ final class ClassicServicesSnapshotTest extends IntegrationTestCase
             $html = (string) preg_replace('~ea_form_fieldset_[A-Z0-9]+~', 'ea_form_fieldset_RANDOM', $html);
             $html = (string) preg_replace('~http://localhost/s/[A-Za-z0-9_-]+~', 'http://localhost/s/TOKEN', $html);
             $html = (string) preg_replace('~<time\b[^>]*>.*?</time>~s', '<time>DATE</time>', $html);
+            // The fixture service expires "now + 20 days": mask the absolute date, keep the stable "20 days left".
+            $html = (string) preg_replace('~(<span class="admin-expiry"><bdi>)\d{4}-\d{2}-\d{2}(</bdi>)~', '$1DATE$2', $html);
             $file = __DIR__.'/fixtures/classic-services-'.$name.'.html';
             if ('1' === getenv('UPDATE_AD4_SNAPSHOTS')) {
                 file_put_contents($file, base64_encode($html)."\n");
