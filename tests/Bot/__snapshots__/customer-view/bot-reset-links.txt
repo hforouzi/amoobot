@@ -15,13 +15,10 @@ answerCallbackQuery chat=cb
 sendMessage chat=8701
   text: سرویس #SERVICE_SOLD
 وضعیت: 🟢 فعال
-سرور/کشور: - / -
-پروتکل/شبکه/امنیت: - / - / -
 تاریخ انقضا: <datetime now+20d+12h>
 حجم کل: 50.00 GB
 مصرف: 0.00 GB
 باقیمانده: 50.00 GB
-آخرین بروزرسانی مصرف: -
 محدودیت IP: پیشفرض/نامحدود
 لینک اشتراک: https://sub.shop-edge.com:2096/sub/SUB_ID_RESET
   [inline_keyboard] 🔗 لینک اشتراک -> service_subscription:SERVICE_SOLD | 📷 QR لینک اشتراک -> service_subscription_qr:SERVICE_SOLD

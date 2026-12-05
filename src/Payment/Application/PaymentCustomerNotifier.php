@@ -402,7 +402,7 @@ class PaymentCustomerNotifier
 
         return $this->vpnAccessMessageFormatter->formatServiceAccessMessages(
             $vpnService,
-            $headline ?? '✅ سرویس شما آماده شد',
+            $headline, // null: the bot template service.delivery.headline
             'payment_confirmed_new_service'
         );
     }

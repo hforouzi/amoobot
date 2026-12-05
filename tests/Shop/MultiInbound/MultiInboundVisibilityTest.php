@@ -27,10 +27,10 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DomCrawler\Crawler;
 
 /**
- * What M2b shows of additional inbounds (docs/design/multi-inbound-plans.md, phase M2b): the customer's "Servers: N"
- * and a neutral note in the bot and the Mini App (never which inbound or where), the admin list's badge and filter
- * (one query per page, whatever the number of services), the service page's next try, the panel page and the doctor.
- * Nothing changes while the switch is off or for a service without additional inbounds.
+ * What M2b shows of additional inbounds (docs/design/multi-inbound-plans.md, phase M2b): the admin list's badge and
+ * filter (one query per page, whatever the number of services), the service page's next try, the panel page and the
+ * doctor. The customer sees none of it (bot card and Mini App service page): the number of servers and whether one is
+ * still being connected are internal state.
  */
 final class MultiInboundVisibilityTest extends IntegrationTestCase
 {
@@ -75,79 +75,42 @@ final class MultiInboundVisibilityTest extends IntegrationTestCase
         $this->service = $this->sell($this->plan, self::BUYER);
     }
 
-    public function testTheCustomerSeesHowManyServersAndANeutralNoteWhileOneIsNotConnected(): void
+    public function testTheCustomerSeesNoServerCountOrConnectionStateWhileTheAdminDoes(): void
     {
-        $bot = $this->botDetail();
-        self::assertStringContainsString("\nتعداد سرورها: 3\n1 سرور هنوز در حال اتصال است و خودکار اضافه می‌شود.\n", $bot);
-        $page = new Crawler($this->appGet('/app/view/services/'.$this->service->getId(), $this->authenticate(self::BUYER)));
-        self::assertSame('3', $page->filter('[data-servers]')->attr('data-servers'));
-        self::assertCount(1, $page->filter('[data-servers-connecting]'));
-        foreach ([$bot, $page->html()] as $text) {
-            foreach (['ws-hidden', 'trojan-hidden', '2083', 'panel.example.test', '/secret'] as $detail) {
-                self::assertStringNotContainsString($detail, $text, 'never which inbound, where or why');
-            }
-        }
+        // One of the 3 servers is being connected (retried automatically): the admin sees it, the customer does not.
+        $this->assertTheCustomerSeesNoServerState(self::BUYER, $this->service);
+        $this->assertTheAdminSeesOneNotConnected();
 
         $this->fake->inbounds[2] = $this->vmessOnPanel;
         self::getContainer()->get(ServiceInboundAttacher::class)->retry($this->em->find(VpnService::class, $this->service->getId()) ?? self::fail('service'), 'admin');
-
-        self::assertStringContainsString("\nتعداد سرورها: 3\nپروتکل", $this->botDetail(), 'all connected: no note');
-        $page = new Crawler($this->appGet('/app/view/services/'.$this->service->getId(), $this->authenticate(self::BUYER)));
-        self::assertCount(0, $page->filter('[data-servers-connecting]'));
+        $this->assertTheCustomerSeesNoServerState(self::BUYER, $this->service);
     }
 
-    public function testTheNoteSaysContactSupportOnceTheRetryWillNotConnectIt(): void
+    public function testNoContactSupportNoteForTheCustomerOnceTheRetryWillNotConnectIt(): void
     {
         $db = $this->em->getConnection();
-        $connecting = '1 سرور هنوز در حال اتصال است و خودکار اضافه می‌شود.';
-        $support = '1 سرور هنوز وصل نشده است؛ لطفاً با پشتیبانی تماس بگیرید.';
 
         // Attempts used up (or a re-attach loop stopped, which sets them to the maximum).
         $db->executeStatement('UPDATE vpn_service_inbound SET attempts = ? WHERE service_id = ? AND status = ?', [MultiInboundSettings::DEFAULT_MAX_ATTEMPTS, $this->service->getId(), 'failed']);
-        $bot = $this->botDetail();
-        self::assertStringContainsString("\nتعداد سرورها: 3\n".$support."\n", $bot);
-        self::assertStringNotContainsString($connecting, $bot);
-        $page = new Crawler($this->appGet('/app/view/services/'.$this->service->getId(), $this->authenticate(self::BUYER)));
-        self::assertCount(0, $page->filter('[data-servers-connecting]'));
-        self::assertCount(1, $page->filter('[data-servers-not-connected]'));
+        $this->assertTheCustomerSeesNoServerState(self::BUYER, $this->service);
+        $this->assertTheAdminSeesOneNotConnected();
 
         // Attempts left, but the scheduled retry is turned off.
         $db->executeStatement('UPDATE vpn_service_inbound SET attempts = 1 WHERE service_id = ?', [$this->service->getId()]);
         $this->setting(MultiInboundSettings::ATTACH_RETRY_ENABLED, 'false');
-        self::assertStringContainsString("\n".$support."\n", $this->botDetail());
-
-        // Retry on again, one retrying and one used up: both notes.
-        $this->setting(MultiInboundSettings::ATTACH_RETRY_ENABLED, 'true');
-        $db->executeStatement('UPDATE vpn_service_inbound SET status = ?, attempts = ? WHERE service_id = ? AND status = ?', ['failed', MultiInboundSettings::DEFAULT_MAX_ATTEMPTS, $this->service->getId(), 'attached']);
-        $db->executeStatement('UPDATE vpn_service_inbound SET status = ? WHERE service_id = ? AND attempts = 1', ['pending', $this->service->getId()]);
-        self::assertStringContainsString("\nتعداد سرورها: 3\n".$connecting."\n".$support."\n", $this->botDetail());
-        $page = new Crawler($this->appGet('/app/view/services/'.$this->service->getId(), $this->authenticate(self::BUYER)));
-        self::assertCount(1, $page->filter('[data-servers-connecting]'));
-        self::assertCount(1, $page->filter('[data-servers-not-connected]'));
-        foreach (['ws-hidden', 'trojan-hidden', 'panel.example.test'] as $detail) {
-            self::assertStringNotContainsString($detail, $page->html());
-        }
+        $this->assertTheCustomerSeesNoServerState(self::BUYER, $this->service);
     }
 
-    public function testAServerThePanelCannotAttachSaysContactSupportNotAutomatically(): void
+    public function testAServerThePanelCannotAttachIsNotShownToTheCustomer(): void
     {
-        // M2d B4: the panel left modern mode (or the service is on another panel type). The scheduled run skips such a
-        // service, so its not-connected inbounds, attempts left or not (NOT_MODERN, SWITCHED_OFF), are never retried.
+        // M2d B4: the panel left modern mode (or the service is on another panel type): never retried, admin only.
         $db = $this->em->getConnection();
         $db->executeStatement("UPDATE vpn_panel SET sanaei_integration_mode = 'legacy' WHERE id = ?", [$this->panel->getId()]);
         $db->executeStatement('UPDATE vpn_service_inbound SET attempts = 1, last_error = ? WHERE service_id = ? AND status = ?', [\App\Provisioning\Application\VpnProvisioningService::SWITCHED_OFF, $this->service->getId(), 'failed']);
         $this->em->clear();
 
-        $bot = $this->botDetail();
-        self::assertStringContainsString("\nتعداد سرورها: 3\n1 سرور هنوز وصل نشده است؛ لطفاً با پشتیبانی تماس بگیرید.\n", $bot);
-        self::assertStringNotContainsString('خودکار اضافه می‌شود', $bot);
-        $session = $this->authenticate(self::BUYER);
-        foreach (['' => 'لطفاً با پشتیبانی تماس بگیرید', '?lang=en' => 'Please contact support.'] as $query => $support) {
-            $page = new Crawler($this->appGet('/app/view/services/'.$this->service->getId().$query, $session));
-            self::assertCount(0, $page->filter('[data-servers-connecting]'), 'never "added automatically" '.$query);
-            self::assertCount(1, $page->filter('[data-servers-not-connected]'));
-            self::assertStringContainsString($support, $page->filter('[data-servers-not-connected]')->text());
-        }
+        $this->assertTheCustomerSeesNoServerState(self::BUYER, $this->service);
+        $this->assertTheAdminSeesOneNotConnected();
     }
 
     public function testNothingChangesForTheCustomerWithTheSwitchOffOrWithoutAdditionalInbounds(): void
@@ -155,14 +118,12 @@ final class MultiInboundVisibilityTest extends IntegrationTestCase
         $single = $this->sell($this->createPlan(90000, $this->em->find(VpnInbound::class, $this->primary->getId()) ?? self::fail('inbound')), '8762');
         $singleBot = $this->botDetail($single, '8762');
         self::assertStringNotContainsString('تعداد سرورها', $singleBot);
-        self::assertStringContainsString("سرور/کشور: - / -\nپروتکل", $singleBot, 'the text as before');
-        $page = new Crawler($this->appGet('/app/view/services/'.$single->getId(), $this->authenticate('8762')));
-        self::assertCount(0, $page->filter('[data-servers]'));
+        self::assertStringContainsString("وضعیت: 🟢 فعال\nپروتکل: vless\n", $singleBot, 'no server or country: their lines are left out');
+        self::assertStringNotContainsString('سرور:', $singleBot);
+        $this->assertTheCustomerSeesNoServerState('8762', $single);
 
         $this->setting(MultiInboundSettings::ENABLED, 'false');
-        self::assertStringNotContainsString('تعداد سرورها', $this->botDetail());
-        $page = new Crawler($this->appGet('/app/view/services/'.$this->service->getId(), $this->authenticate(self::BUYER)));
-        self::assertCount(0, $page->filter('[data-servers]'));
+        $this->assertTheCustomerSeesNoServerState(self::BUYER, $this->service);
         $client = $this->admin(AdminUser::ROLE_ADMIN);
         $list = $client->request('GET', '/admin/vpn-service');
         self::assertCount(0, $list->filter('[data-inbounds-not-connected], [data-tab="inbounds_not_connected"]'));
@@ -228,6 +189,34 @@ final class MultiInboundVisibilityTest extends IntegrationTestCase
         $this->setting(MultiInboundSettings::ENABLED, 'false');
         $tester->execute(['panelId' => (string) $this->panel->getId()]);
         self::assertConsoleNotContains('attachments', $tester->getDisplay());
+    }
+
+    /** The bot card and the Mini App service page (fa and en): no server count, no connection state, nothing of the inbounds. */
+    private function assertTheCustomerSeesNoServerState(string $telegramId, VpnService $service): void
+    {
+        $bot = $this->botDetail($service, $telegramId);
+        $session = $this->authenticate($telegramId);
+        $pages = [];
+        foreach (['', '?lang=en'] as $query) {
+            $page = new Crawler($this->appGet('/app/view/services/'.$service->getId().$query, $session));
+            self::assertCount(0, $page->filter('[data-servers], [data-servers-connecting], [data-servers-not-connected]'), 'Mini App '.$query);
+            $pages[] = $page->html();
+        }
+        foreach ([$bot, ...$pages] as $text) {
+            foreach (['تعداد سرورها', 'در حال اتصال', 'وصل نشده', 'Servers:', 'being connected', 'not connected yet', 'ws-hidden', 'trojan-hidden', '2083', 'panel.example.test', '/secret'] as $detail) {
+                self::assertStringNotContainsString($detail, $text, 'internal server state is for the admin only');
+            }
+        }
+    }
+
+    /** The admin's view keeps it: the list's badge and the service page's next try. */
+    private function assertTheAdminSeesOneNotConnected(): void
+    {
+        $client = $this->admin(AdminUser::ROLE_ADMIN);
+        $list = $client->request('GET', '/admin/vpn-service');
+        self::assertSame('1', $list->filter('[data-inbounds-not-connected]')->attr('data-inbounds-not-connected'));
+        $page = $client->request('GET', '/admin/vpn-service/'.$this->service->getId());
+        self::assertCount(1, $page->filter('[data-next-attempt]'));
     }
 
     private function sell(Plan $plan, string $telegramId): VpnService

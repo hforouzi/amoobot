@@ -31,7 +31,6 @@ final class VpnCustomerView
         private readonly VpnAccessMessageFormatter $accessMessages,
         private readonly ServiceConfigDeliveryRefresher $deliveryRefresher,
         private readonly CustomerAccessGuard $accessGuard,
-        private readonly ServiceInboundCounts $inboundCounts,
     ) {
     }
 
@@ -92,7 +91,7 @@ final class VpnCustomerView
      *
      * @return list<string>
      */
-    public function accessMessages(string $headline, string $sourceFlow): array
+    public function accessMessages(?string $headline, string $sourceFlow): array
     {
         return $this->accessMessages->formatServiceAccessMessages($this->service, $headline, $sourceFlow);
     }
@@ -113,15 +112,5 @@ final class VpnCustomerView
     public function usableConfigLinks(array $links): array
     {
         return $this->accessGuard->configLinks($this->service, $links);
-    }
-
-    /**
-     * A plan with several inbounds: how many servers, never which ones (ServiceInboundCounts::servers()).
-     *
-     * @return array{total: int, notConnected: int, retrying: int, stuck: int}|null
-     */
-    public function servers(): ?array
-    {
-        return $this->inboundCounts->servers($this->service);
     }
 }

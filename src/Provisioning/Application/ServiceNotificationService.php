@@ -84,6 +84,7 @@ final class ServiceNotificationService
                         'service' => [
                             'id' => (int) ($service->getId() ?? 0),
                             'expiresAt' => $expiresAt->format('Y-m-d H:i:s'),
+                            'daysLeft' => $daysLeft,
                         ],
                     ]),
                     [

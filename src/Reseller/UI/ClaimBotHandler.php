@@ -191,8 +191,8 @@ final class ClaimBotHandler implements StartPayloadHandler
             return;
         }
         $this->telegram->sendMessage($chatId, $this->texts->message(ServiceOwnership::RESET_ALREADY_DONE === $outcome ? 'claim.reset_already_done' : 'claim.reset_done', ['service' => ['id' => $serviceId]]));
-        // The service view with its new links (answers the callback).
-        $this->serviceManagement->showUserServiceDetail($account, $serviceId, $chatId, $callbackId);
+        // The service view and its new links and configs (answers the callback): the text above points at them.
+        $this->serviceManagement->showUserServiceDetail($account, $serviceId, $chatId, $callbackId, withAccessMessages: true);
     }
 
     private function previewText(ClaimPreview $preview): string

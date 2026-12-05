@@ -36,6 +36,19 @@ rules and examples: [Mini App guide](miniapp-guide.md#the-texts).
 Quick syntax: blank line = paragraph · `## Title` · `- item` / `1. item` · `**bold**` · `[text](#pay)` ·
 `[text](https://…)` · `{{ payment_methods }}` on its own line · `::: if wallet` … `:::`. HTML is shown as text.
 
+## Service texts
+
+- `service.detail`: the customer's service card ("View service" in the bot). Variables: `service.id`, `status`,
+  `server`, `country`, `protocol`, `network`, `security`, `expiresAt`, `trafficTotal`, `trafficUsed`,
+  `trafficRemaining`, `lastSyncAt`, `ipLimit`, `subscriptionUrl`, `linksNotice` (the "links are being updated" note,
+  only while they are) (each as `{{ service.<name> }}`). A line whose
+  placeholders are all empty is left out (e.g. no last usage update yet, no subscription link). The card is only the
+  card: the configs are sent after purchase and with "Resend config" / "Subscription link".
+- `service.delivery.*`: the fixed texts of the access message (headline, labels, `config_link` with
+  `{{ config.number }}` / `{{ config.numberFa }}`, `no_access`). Sent as HTML and escaped, so write plain text.
+- `service.expiring`: the expiry warning, with `{{ service.daysLeft }}`, `{{ service.id }}`, `{{ service.expiresAt }}`.
+  A text without a placeholder is sent as written.
+
 ## Variables
 
 Templates support simple placeholders only, such as `{{ order.trackingCode }}`, `{{ payment.amount }}`, `{{ service.expiresAt }}`, `{{ bot.brandName }}`, and `{{ bot.footerText }}`. PHP, Twig expressions, and arbitrary code execution are not allowed.

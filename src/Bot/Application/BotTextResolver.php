@@ -25,15 +25,17 @@ final class BotTextResolver
 
     /**
      * @param array<string, mixed> $variables
+     * @param bool                 $omitEmptyLines drop a line of the text whose placeholders are all empty (a card with
+     *                                             optional rows, e.g. service.detail); lines without a placeholder stay
      */
-    public function message(string $key, array $variables = [], ?string $locale = null): string
+    public function message(string $key, array $variables = [], ?string $locale = null, bool $omitEmptyLines = false): string
     {
         $locale = $this->locale($locale);
 
         try {
             $template = $this->rawTemplate($key, $locale);
             if ($template instanceof BotMessageTemplate) {
-                return $this->render($template->getBody(), $this->withBotVariables($variables));
+                return $this->render($template->getBody(), $this->withBotVariables($variables), $omitEmptyLines);
             }
         } catch (\Throwable $e) {
             $this->logger->error('Bot template rendering failed.', ['key' => $key, 'locale' => $locale, 'exception' => $e]);
@@ -41,10 +43,10 @@ final class BotTextResolver
 
         $translated = $this->translate($key, $locale);
         if (null !== $translated) {
-            return $this->render($translated, $this->withBotVariables($variables));
+            return $this->render($translated, $this->withBotVariables($variables), $omitEmptyLines);
         }
 
-        return $this->render($this->registry->emergencyMessage($key, $locale), $this->withBotVariables($variables));
+        return $this->render($this->registry->emergencyMessage($key, $locale), $this->withBotVariables($variables), $omitEmptyLines);
     }
 
     /**
@@ -167,24 +169,56 @@ final class BotTextResolver
     /**
      * @param array<string, mixed> $variables
      */
-    private function render(string $template, array $variables): string
+    private function render(string $template, array $variables, bool $omitEmptyLines = false): string
     {
-        return (string) preg_replace_callback('/{{\s*([A-Za-z0-9_.]+)\s*}}/', function (array $matches) use ($variables): string {
-            $value = $this->readPath($variables, (string) $matches[1]);
-            if (null === $value) {
-                return '';
+        if ($omitEmptyLines) {
+            $lines = [];
+            foreach (preg_split('/\R/u', $template) ?: [] as $line) {
+                $filled = $this->renderLine($line, $variables, $placeholders, $empty);
+                if ($placeholders > 0 && $placeholders === $empty) {
+                    continue;
+                }
+                $lines[] = $filled;
             }
 
-            if ($value instanceof \DateTimeInterface) {
-                return $value->format('Y-m-d H:i:s');
+            return implode("\n", $lines);
+        }
+
+        return $this->renderLine($template, $variables, $placeholders, $empty);
+    }
+
+    /**
+     * @param array<string, mixed> $variables
+     * @param-out int              $placeholders
+     * @param-out int              $empty
+     */
+    private function renderLine(string $text, array $variables, ?int &$placeholders, ?int &$empty): string
+    {
+        $placeholders = 0;
+        $empty = 0;
+
+        return (string) preg_replace_callback('/{{\s*([A-Za-z0-9_.]+)\s*}}/', function (array $matches) use ($variables, &$placeholders, &$empty): string {
+            ++$placeholders;
+            $value = $this->value($this->readPath($variables, (string) $matches[1]));
+            if ('' === trim($value)) {
+                ++$empty;
             }
 
-            if (is_scalar($value) || $value instanceof \Stringable) {
-                return (string) $value;
-            }
+            return $value;
+        }, $text);
+    }
 
-            return '';
-        }, $template);
+    private function value(mixed $value): string
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d H:i:s');
+        }
+
+        if (is_scalar($value) || $value instanceof \Stringable) {
+            return (string) $value;
+        }
+
+        return '';
     }
 
     /**
