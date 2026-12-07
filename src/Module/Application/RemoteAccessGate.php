@@ -36,6 +36,17 @@ final class RemoteAccessGate
     }
 
     /**
+     * PM3b-4: whether a panel may be closed at all (the module off, or one of its drivers disabled), from the plugin rows
+     * alone. False: every panel is open, nothing else needs to be read.
+     *
+     * @phpstan-impure
+     */
+    public function anyPanelClosed(): bool
+    {
+        return !$this->state->isEnabled(self::MODULE) || [] !== $this->state->disabledDrivers(self::MODULE);
+    }
+
+    /**
      * @phpstan-impure the plugin rows may change between two calls (another request, ModuleState::reset())
      */
     public function isOpen(VpnPanel $panel): bool

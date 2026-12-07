@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Admin\UI\Support;
 
 use App\Admin\Security\AdminCrudPermissions;
+use App\Admin\Security\AdminModuleGate;
 use App\Admin\UI\Crud;
 use App\Security\AdminPermission;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -51,6 +52,7 @@ final class AdminTabs
     public function __construct(
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly Security $security,
+        private readonly AdminModuleGate $modules,
     ) {
     }
 
@@ -68,7 +70,8 @@ final class AdminTabs
             }
             $tabs = [];
             foreach ($group as $key => [$controller, $route, $label]) {
-                if ($this->security->isGranted(AdminCrudPermissions::view($controller))) {
+                // PM3b-4: not a tab of a disabled module's page (AdminModuleGate).
+                if ($this->modules->isAvailable($controller) && $this->security->isGranted(AdminCrudPermissions::view($controller))) {
                     $tabs[] = ['key' => $key, 'label' => $label, 'url' => $this->urlGenerator->generate($route), 'active' => $controller === $crudController];
                 }
             }
@@ -89,6 +92,10 @@ final class AdminTabs
         }
         $tabs = [];
         foreach (self::SETTINGS as $key => $label) {
+            // PM3b-4: the "plans" tab (multi-inbound and inbound moves) is the vpn module's.
+            if (!$this->modules->settingsTabAvailable($key)) {
+                continue;
+            }
             $tabs[] = ['key' => $key, 'label' => $label, 'url' => $this->urlGenerator->generate('admin_settings', ['tab' => $key]), 'active' => $key === $active];
         }
 

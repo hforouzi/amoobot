@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Admin\UI;
 
+use App\Admin\Security\AdminClosedPanelListener;
 use App\Admin\UI\Support\AdminFormat;
 use App\Entity\VpnInbound;
 use App\Entity\VpnPanel;
 use App\Entity\VpnService;
+use App\Module\Application\DriverDisabledException;
 use App\Provisioning\Application\FinalConfigLinkProvider;
 use App\Provisioning\Application\PanelLinkRefresh;
 use App\Provisioning\Application\PanelLinkSnapshot;
@@ -116,7 +118,14 @@ final class VpnPanelInboundActionsController extends AbstractController
             return $this->redirectToInbounds($inbound);
         }
 
-        $driver = $driverRegistry->resolve($panel);
+        try {
+            $driver = $driverRegistry->resolve($panel);
+        } catch (DriverDisabledException) {
+            // PM3b-4: AdminClosedPanelListener answers first; this keeps the page out of an error page if it did not.
+            $this->flash('danger', AdminClosedPanelListener::FLASH);
+
+            return $this->redirectToInbounds($inbound);
+        }
         $username = sprintf('test_amoobot_%d_%s', time(), bin2hex(random_bytes(3)));
 
         try {

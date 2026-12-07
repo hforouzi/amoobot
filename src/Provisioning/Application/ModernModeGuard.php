@@ -6,6 +6,7 @@ namespace App\Provisioning\Application;
 
 use App\Entity\Plan;
 use App\Entity\VpnPanel;
+use App\Module\Application\DriverDisabledException;
 use App\Provisioning\Domain\SanaeiIntegrationMode;
 use App\Provisioning\Infrastructure\VpnPanelDriverRegistry;
 use Doctrine\ORM\EntityManagerInterface;
@@ -43,7 +44,13 @@ final class ModernModeGuard
             return ['key' => 'panel_connection.guard.not_confirmed', 'params' => ['%status%' => $panel->getProbeStatus() ?? '-']];
         }
         $probe = (clone $panel)->setIntegrationMode(SanaeiIntegrationMode::MODERN);
-        if (!$this->driverRegistry->resolve($probe)->supportsProvisioning($probe)) {
+        try {
+            $driver = $this->driverRegistry->resolve($probe);
+        } catch (DriverDisabledException) {
+            // PM3b-4: a closed panel (its driver disabled) is refused with a message, not an error page.
+            return ['key' => 'panel_connection.guard.driver_disabled', 'params' => []];
+        }
+        if (!$driver->supportsProvisioning($probe)) {
             return ['key' => 'panel_connection.guard.driver_incomplete', 'params' => []];
         }
 

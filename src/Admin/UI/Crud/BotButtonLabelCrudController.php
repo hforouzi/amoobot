@@ -5,9 +5,18 @@ declare(strict_types=1);
 namespace App\Admin\UI\Crud;
 
 use App\Entity\BotButtonLabel;
+use App\Admin\UI\Support\BotTextModules;
+use Doctrine\ORM\QueryBuilder;
+use EasyCorp\Bundle\EasyAdminBundle\Collection\FieldCollection;
+use EasyCorp\Bundle\EasyAdminBundle\Collection\FilterCollection;
+use EasyCorp\Bundle\EasyAdminBundle\Context\AdminContext;
+use EasyCorp\Bundle\EasyAdminBundle\Dto\EntityDto;
+use EasyCorp\Bundle\EasyAdminBundle\Dto\SearchDto;
+use Symfony\Component\HttpFoundation\Response;
 use Doctrine\ORM\EntityManagerInterface;
 use EasyCorp\Bundle\EasyAdminBundle\Attribute\AdminRoute;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
+use EasyCorp\Bundle\EasyAdminBundle\Config\KeyValueStore;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
 use EasyCorp\Bundle\EasyAdminBundle\Field\BooleanField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\ChoiceField;
@@ -21,6 +30,10 @@ use EasyCorp\Bundle\EasyAdminBundle\Field\TextField;
 #[AdminRoute(path: '/bot-texts/buttons', name: 'bot_texts_buttons')]
 final class BotButtonLabelCrudController extends AbstractCrudController
 {
+    public function __construct(private readonly BotTextModules $modules)
+    {
+    }
+
     public static function getEntityFqcn(): string
     {
         return BotButtonLabel::class;
@@ -61,5 +74,52 @@ final class BotButtonLabelCrudController extends AbstractCrudController
         }
 
         parent::updateEntity($entityManager, $entityInstance);
+    }
+
+    /** PM3b-4: the rows of a disabled module are not listed (BotTextModules). */
+    public function createIndexQueryBuilder(SearchDto $searchDto, EntityDto $entityDto, FieldCollection $fields, FilterCollection $filters): QueryBuilder
+    {
+        return BotTextModules::exclude(parent::createIndexQueryBuilder($searchDto, $entityDto, $fields, $filters), $this->modules->hiddenButtonKeys());
+    }
+
+    public function detail(AdminContext $context): KeyValueStore|Response
+    {
+        BotTextModules::denyHidden($context, $this->modules->hiddenButtonKeys());
+
+        return parent::detail($context);
+    }
+
+    public function edit(AdminContext $context): KeyValueStore|Response
+    {
+        BotTextModules::denyHidden($context, $this->modules->hiddenButtonKeys());
+
+        return parent::edit($context);
+    }
+
+    public function delete(AdminContext $context): KeyValueStore|Response
+    {
+        BotTextModules::denyHidden($context, $this->modules->hiddenButtonKeys());
+
+        return parent::delete($context);
+    }
+
+    /** A new row with a key of a disabled module (typed in by hand) is refused like its pages. */
+    public function persistEntity(EntityManagerInterface $entityManager, $entityInstance): void
+    {
+        if ($entityInstance instanceof BotButtonLabel) {
+            BotTextModules::denyKey($entityInstance->getKey(), $this->modules->hiddenButtonKeys());
+        }
+
+        parent::persistEntity($entityManager, $entityInstance);
+    }
+
+    /** A batch delete naming a hidden row deletes nothing of it. */
+    public function deleteEntity(EntityManagerInterface $entityManager, $entityInstance): void
+    {
+        if ($entityInstance instanceof BotButtonLabel) {
+            BotTextModules::denyKey($entityInstance->getKey(), $this->modules->hiddenButtonKeys());
+        }
+
+        parent::deleteEntity($entityManager, $entityInstance);
     }
 }

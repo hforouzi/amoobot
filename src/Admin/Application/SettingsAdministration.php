@@ -357,6 +357,37 @@ final class SettingsAdministration
     }
 
     /**
+     * PM3b-4 (docs/design/product-modules.md 4.7, "Settings"): the fields of the sales form that are the vpn module's
+     * (the traffic add-on and its sales switch). While the module is off the web form leaves them out.
+     */
+    public const VPN_SALES_FIELDS = ['traffic_addon_enabled', 'traffic_addon_min_gb', 'traffic_addon_max_gb', 'traffic_addon_price_per_gb', 'sales_add_traffic_enabled'];
+
+    /**
+     * The sales form with the stored values of VPN_SALES_FIELDS instead of what was sent: a form without those fields
+     * keeps them as they are (an unchecked box would otherwise turn a switch off).
+     *
+     * @param array<string, mixed> $form
+     *
+     * @return array<string, mixed>
+     */
+    public function withStoredVpnSalesFields(array $form): array
+    {
+        $values = $this->salesValues();
+        foreach (self::VPN_SALES_FIELDS as $field) {
+            unset($form[$field]);
+            if (is_bool($values[$field])) {
+                if ($values[$field]) {
+                    $form[$field] = '1';
+                }
+            } else {
+                $form[$field] = (string) $values[$field];
+            }
+        }
+
+        return $form;
+    }
+
+    /**
      * Was SettingsAdminController::saveSales().
      *
      * @param array<string, mixed> $form

@@ -174,7 +174,8 @@ final class ModernDashboardTest extends IntegrationTestCase
             self::getContainer()->get('cache.app')->clear();
             $counter = self::getContainer()->get(QueryCounter::class); $counter->start();
             $client->request('GET', '/admin');
-            self::assertLessThanOrEqual(12, $counter->stop(), $role.' cold full page, multi-inbound enabled');
+            // PM3b-4: 12, plus the two plugin reads of the vpn module's entries and of the closed-panel warning.
+            self::assertLessThanOrEqual(14, $counter->stop(), $role.' cold full page, multi-inbound enabled');
             self::assertSame(200, $client->getResponse()->getStatusCode());
             self::assertStringContainsString('ad2-dashboard', (string) $client->getResponse()->getContent());
             $crawler = new \Symfony\Component\DomCrawler\Crawler((string) $client->getResponse()->getContent());

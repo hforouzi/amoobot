@@ -28,7 +28,9 @@
                 <label class="form-label">فیلد هدف</label>
                 <select class="form-select" name="field">
                     <option value="price" {% if input.field == 'price' %}selected{% endif %}>price</option>
+{% if admin_module_enabled('vpn') %}
                     <option value="pricePerGb" {% if input.field == 'pricePerGb' %}selected{% endif %}>pricePerGb</option>
+{% endif %}
                     <option value="pricePerDay" {% if input.field == 'pricePerDay' %}selected{% endif %}>pricePerDay</option>
                     <option value="all" {% if input.field == 'all' %}selected{% endif %}>all</option>
                 </select>

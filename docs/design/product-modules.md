@@ -1556,6 +1556,17 @@ retain the pre-PM2b enabled default. The protected VPN and Sanaei controls count
 require a typed total in the web confirmation or `--force` on the CLI when those counts are nonzero; disabling
 the only enabled VPN module also requires confirmation. The web confirmation states that runtime gating is later.
 
+**PM3b-4 (admin surfaces).** One map, `Admin\Security\AdminModuleGate`, names the admin controllers of the `vpn`
+module (VPN services and their actions, VPN panels, inbounds, panel setup, Apps, trial plans and claims, inbound moves,
+the guide texts). While the module is off, `AdminPermissionListener` answers 404 for every route of those controllers
+before the permission check, both menus and the section and page tabs leave them out, the plan form drops the inbound,
+per-GB and trial parts, the settings drop the "plans" tab and the traffic add-on (saving keeps their stored values),
+the dashboards drop the services and panels sections, global search drops services, and Bot Texts hides the texts of
+`BotContentRegistry::MODULE_MESSAGE_KEYS` / `MODULE_BUTTON_KEYS` and the guide. The plugins page is never gated. While
+a driver is disabled, `AdminClosedPanelListener` answers each admin action that would call the panel (a POST to one of
+its routes) with one "panel unavailable: its driver is disabled" flash and a redirect, before the controller runs.
+Both dashboards show one warning with the number of active services on closed panels (4.6, "Admin sees").
+
 PM1a is behaviour-neutral: nothing in production calls the new code. `ModuleRegistryUsageGuardTest` fails if any file
 outside `src/Module/` names a registry; PM1b adds settlement to its allow list on purpose. Where the design needs a
 type from a later PR, PM1a took the smallest honest choice or left the method out.

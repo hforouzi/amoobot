@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Admin\UI;
 
+use App\Admin\Security\AdminModuleGate;
 use App\Shop\Application\PlanPriceAdjustmentService;
 use App\Security\AdminAuditLogger;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -24,6 +25,7 @@ final class RenewalPricingAdminController extends AbstractController
 
     public function __construct(
         private readonly PlanPriceAdjustmentService $planPriceAdjustmentService,
+        private readonly AdminModuleGate $modules,
     ) {
     }
 
@@ -48,7 +50,9 @@ final class RenewalPricingAdminController extends AbstractController
             $percent = null;
             $amount = null;
 
-            if (!in_array($direction, ['increase', 'decrease'], true) || !in_array($field, ['price', 'pricePerGb', 'pricePerDay', 'all'], true)) {
+            // PM3b-4: no per-GB target while the vpn module is off (the page does not offer it then).
+            $fields = $this->modules->moduleEnabled(AdminModuleGate::VPN) ? ['price', 'pricePerGb', 'pricePerDay', 'all'] : ['price', 'pricePerDay', 'all'];
+            if (!in_array($direction, ['increase', 'decrease'], true) || !in_array($field, $fields, true)) {
                 $this->flash('danger', 'flash.bulk_price.invalid');
             } elseif (!is_numeric($value) || (float) $value < 0) {
                 $this->flash('danger', 'flash.bulk_price.positive');
@@ -61,6 +65,10 @@ final class RenewalPricingAdminController extends AbstractController
 
                 $preview = $this->planPriceAdjustmentService->preview($direction, $field, $percent, $amount);
                 $changes = $preview['changes'];
+                if (!in_array('pricePerGb', $fields, true)) {
+                    // "all" is the price and the price per day then: the per-GB prices stay as they are.
+                    $changes = array_values(array_filter($changes, static fn (array $change): bool => 'pricePerGb' !== $change['field']));
+                }
 
                 if ('apply' === (string) $request->request->get('mode', 'preview')) {
                     if (!$request->request->has('confirm_apply')) {

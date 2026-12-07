@@ -23,6 +23,66 @@ final class BotContentRegistry
     public const DEFAULT_LOCALE = 'fa';
 
     /**
+     * PM3b-4 (docs/design/product-modules.md 4.7, "Texts"): the texts that only a product module uses, per module. Bot
+     * Texts leaves them out while the module is disabled (they stay in the database, unchanged). Every other text is
+     * shared (welcome, orders, payments, the service list and card, renewals, admin texts). The guide's texts
+     * (guideKeys()) are the vpn module's too: the Mini App guide is its section (PM3b-3b).
+     */
+    public const MODULE_MESSAGE_KEYS = [
+        'vpn' => [
+            'service.delivery.headline',
+            'service.delivery.name_label',
+            'service.delivery.subscription_label',
+            'service.delivery.subscription_open',
+            'service.delivery.copy_label',
+            'service.delivery.configs_label',
+            'service.delivery.config_link',
+            'service.delivery.no_access',
+            'service.traffic_low',
+            'service.traffic_exhausted',
+            'service.add_traffic_done',
+            'service.configs',
+            'service.subscription_link_missing',
+            'downloads.list',
+            'downloads.empty',
+        ],
+    ];
+
+    /** Button labels only a product module uses, per module (see MODULE_MESSAGE_KEYS). */
+    public const MODULE_BUTTON_KEYS = [
+        'vpn' => [
+            'button.main.trial_account',
+            'button.main.downloads',
+            'button.service.add_traffic',
+            'button.service.configs',
+            'button.service.page',
+            'button.service.qr',
+            'button.service.refresh_usage',
+            'button.service.subscription',
+        ],
+    ];
+
+    /**
+     * The message template keys of a module (its own texts and, for vpn, the guide's).
+     *
+     * @return list<string>
+     */
+    public function moduleMessageKeys(string $module): array
+    {
+        $keys = self::MODULE_MESSAGE_KEYS[$module] ?? [];
+
+        return 'vpn' === $module ? [...$keys, ...$this->guideKeys()] : $keys;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function moduleButtonKeys(string $module): array
+    {
+        return self::MODULE_BUTTON_KEYS[$module] ?? [];
+    }
+
+    /**
      * @return array<string, array{title:string, body:string, category:string, variables?:list<string>}>
      */
     public function messageTemplates(string $locale = self::DEFAULT_LOCALE): array

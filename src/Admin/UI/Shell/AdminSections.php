@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Admin\UI\Shell;
 
 use App\Admin\Security\AdminCrudPermissions;
+use App\Admin\Security\AdminModuleGate;
 use App\Admin\UI;
 use App\Admin\UI\Crud;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
@@ -23,6 +24,8 @@ use Twig\Attribute\AsTwigFunction;
  *
  * A section's sidebar item opens its first page the admin may open, with that page's permission
  * (AdminCrudPermissions), so the menu and the server can't disagree; a section with no such page has no item.
+ * PM3b-4: a page of a disabled product module (AdminModuleGate) is not one the admin may open: the Services section,
+ * whose only page is the VPN services list, has no item then.
  *
  * @phpstan-type Page array{key: string, label: string, controller: class-string, route: string|null}
  * @phpstan-type Tab array{key: string, label: string, url: string, active: bool}
@@ -168,6 +171,7 @@ final class AdminSections
         private readonly RequestStack $requestStack,
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly AdminUrlGenerator $adminUrlGenerator,
+        private readonly AdminModuleGate $modules,
     ) {
     }
 
@@ -246,7 +250,7 @@ final class AdminSections
     public function landing(string $section): ?array
     {
         foreach (self::pages($section) as $page) {
-            if ($this->security->isGranted(self::permission($page['controller'], $page['route']))) {
+            if ($this->opens($page)) {
                 return $page;
             }
         }
@@ -273,12 +277,22 @@ final class AdminSections
 
         $tabs = [];
         foreach (self::pages($section) as $page) {
-            if ($this->security->isGranted(self::permission($page['controller'], $page['route']))) {
+            if ($this->opens($page)) {
                 $tabs[] = ['key' => $page['key'], 'label' => $page['label'], 'url' => $this->url($page), 'active' => $page['controller'] === $controller];
             }
         }
 
         return count($tabs) > 1 ? $tabs : [];
+    }
+
+    /**
+     * The current admin may open this page: its module is on (PM3b-4) and they have its permission.
+     *
+     * @param Page $page
+     */
+    private function opens(array $page): bool
+    {
+        return $this->modules->isAvailable($page['controller']) && $this->security->isGranted(self::permission($page['controller'], $page['route']));
     }
 
     /**

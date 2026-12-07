@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Admin\UI\Crud;
 
+use App\Admin\Security\AdminModuleGate;
 use App\Admin\UI\DashboardController;
 use App\Admin\UI\Support\AdminFormat;
 use App\Admin\UI\TranslatedFlashes;
@@ -73,7 +74,18 @@ class PlanCrudController extends AbstractCrudController
         private readonly InboundMoveSettings $moveSettings,
         private readonly Environment $twig,
         private readonly VpnPanelCapabilities $capabilities,
+        private readonly AdminModuleGate $modules,
     ) {
+    }
+
+    /**
+     * PM3b-4 (docs/design/product-modules.md 4.7, "Plans"): while the vpn module is off the plan pages have no inbound
+     * fields, no per-GB fields and no trial or "apply to existing services" links. A field left out of the form is
+     * not written, so the stored values stay as they are.
+     */
+    private function vpnEnabled(): bool
+    {
+        return $this->modules->moduleEnabled(AdminModuleGate::VPN);
     }
 
     public static function getEntityFqcn(): string
@@ -152,6 +164,13 @@ class PlanCrudController extends AbstractCrudController
             ->linkToUrl(fn (Plan $plan): string => $this->generateUrl('admin_plan_apply_inbounds', ['id' => $plan->getId()]))
             ->displayIf(fn (): bool => $this->isGranted(AdminPermission::PLANS_MANAGE->value));
 
+        if (!$this->vpnEnabled()) {
+            return $actions
+                ->add(Crud::PAGE_INDEX, $bulkPrices)
+                ->add(Crud::PAGE_INDEX, Action::DETAIL)
+                ->add(Crud::PAGE_EDIT, Action::DETAIL);
+        }
+
         return $actions
             ->add(Crud::PAGE_INDEX, $trialPlans)
             ->add(Crud::PAGE_INDEX, $trialClaims)
@@ -182,6 +201,9 @@ class PlanCrudController extends AbstractCrudController
     {
         $f = $this->format;
         $t = fn (string $key, array $parameters = []): string => AdminFormat::e($this->translator->trans($key, $parameters, 'admin'));
+        if (!$this->vpnEnabled()) {
+            return $this->fieldsWithoutVpn($pageName);
+        }
 
         return [
             IdField::new('id')->onlyOnIndex(),
@@ -211,6 +233,44 @@ class PlanCrudController extends AbstractCrudController
             IntegerField::new('minTrafficGb')->hideOnIndex(),
             IntegerField::new('maxTrafficGb')->hideOnIndex(),
             IntegerField::new('pricePerGb')->hideOnIndex()->setHelp(self::TOMAN_HELP),
+            IntegerField::new('minDurationDays')->hideOnIndex(),
+            IntegerField::new('maxDurationDays')->hideOnIndex(),
+            IntegerField::new('pricePerDay')->hideOnIndex()->setHelp(self::TOMAN_HELP),
+            BooleanField::new('allowCustomUsername')->hideOnIndex(),
+            BooleanField::new('isUnlimitedDuration')->hideOnIndex()->setHelp('help.plan.is_unlimited_duration'),
+            IntegerField::new('resellerFloorAmount')->hideOnIndex()->setHelp('help.plan.reseller_floor_amount'),
+            DateTimeField::new('createdAt')->hideOnForm()->hideOnIndex(),
+            DateTimeField::new('updatedAt')->hideOnForm()->hideOnIndex(),
+        ];
+    }
+
+    /**
+     * PM3b-4: configureFields() while the vpn module is off: the same fields, in the same order, without the primary and
+     * additional inbounds, the inbound notices, the inbound move block and the per-GB fields (minTrafficGb,
+     * maxTrafficGb, pricePerGb).
+     *
+     * @return list<Field|IdField|TextField|TextareaField|IntegerField|BooleanField|DateTimeField>
+     */
+    private function fieldsWithoutVpn(string $pageName): array
+    {
+        $f = $this->format;
+        $t = fn (string $key, array $parameters = []): string => AdminFormat::e($this->translator->trans($key, $parameters, 'admin'));
+
+        return [
+            IdField::new('id')->onlyOnIndex(),
+            TextField::new('title'),
+            TextField::new('productType', 'field.type')->onlyOnDetail(),
+            TextareaField::new('description')->hideOnIndex(),
+            IntegerField::new('durationDays')->setTemplatePath(AdminFormat::TEMPLATE)->formatValue(static fn (mixed $v, ?Plan $plan): string => true === $plan?->isUnlimitedDuration() ? $t('format.unlimited') : $t('format.days', ['%count%' => (int) $v])),
+            IntegerField::new('trafficGb')->setTemplatePath(AdminFormat::TEMPLATE)->formatValue(static fn (mixed $v): string => '<bdi>'.number_format((int) $v).' GB</bdi>'),
+            IntegerField::new('ipLimit')->hideOnIndex()->setHelp('help.plan.ip_limit'),
+            IntegerField::new('price')->setHelp(self::TOMAN_HELP)->setTemplatePath(AdminFormat::TEMPLATE)->formatValue(fn (mixed $v, ?Plan $plan): string => $f->money($v).($plan instanceof Plan ? $this->unitWarningBadge($plan) : '')),
+            BooleanField::new('isActive'),
+            TextField::new('title', 'field.unit_check')
+                ->onlyOnDetail()
+                ->setTemplatePath(AdminFormat::TEMPLATE)
+                ->formatValue(fn (mixed $value, ?Plan $plan): string => $plan instanceof Plan ? $this->unitCheckHtml($plan) : ''),
+            BooleanField::new('isCustomizable')->hideOnIndex()->setHelp('help.plan_custom_pricing'),
             IntegerField::new('minDurationDays')->hideOnIndex(),
             IntegerField::new('maxDurationDays')->hideOnIndex(),
             IntegerField::new('pricePerDay')->hideOnIndex()->setHelp(self::TOMAN_HELP),
@@ -280,6 +340,10 @@ class PlanCrudController extends AbstractCrudController
             return;
         }
         $this->flashPriceWarnings($plan);
+        if (!$this->vpnEnabled()) {
+            // PM3b-4: no inbound warnings for a form without inbound fields.
+            return;
+        }
         foreach (PlanInboundWarnings::of($plan, $this->multiInbound->enabled(), $this->capabilities->forPanel(...)) as $warning) {
             $this->flash('warning', $warning['key'], $warning['parameters']);
         }

@@ -16,6 +16,8 @@ final class ModuleState implements ResetInterface
 
     /** @var array<string, Plugin|null> */
     private array $rows = [];
+    /** @var array<string, list<string>> */
+    private array $disabledDrivers = [];
 
     /**
      * @param list<string> $builtInVpnDrivers the tagged drivers of this build (the test environment adds its own)
@@ -65,6 +67,21 @@ final class ModuleState implements ResetInterface
         return $row->module() === $module && $row->isDriver();
     }
 
+    /**
+     * PM3b-4: the codes of this module's drivers whose plugin row is not enabled (a built-in driver without a row is
+     * enabled), in one query, remembered for the request. Empty while every driver is enabled.
+     *
+     * @return list<string>
+     */
+    public function disabledDrivers(string $module): array
+    {
+        if (!array_key_exists($module, $this->disabledDrivers)) {
+            $this->disabledDrivers[$module] = $this->plugins->notEnabledDriverCodes($module);
+        }
+
+        return $this->disabledDrivers[$module];
+    }
+
     /** @return list<string> */
     public function enabledModules(): array
     {
@@ -74,6 +91,7 @@ final class ModuleState implements ResetInterface
     public function reset(): void
     {
         $this->rows = [];
+        $this->disabledDrivers = [];
     }
 
     private function row(string $code): ?Plugin

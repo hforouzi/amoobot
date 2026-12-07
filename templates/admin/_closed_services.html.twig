@@ -1,0 +1,8 @@
+{# PM3b-4 (docs/design/product-modules.md 4.6, "Admin sees"): the active services of closed panels are not enforced
+   (DashboardOverview::closedServices()). Both dashboards; the plugins page is where the module or driver is enabled again. #}
+{% trans_default_domain 'admin' %}
+<div class="alert alert-warning admin-closed-services" role="alert" data-closed-services="{{ closed.count }}" data-closed-reason="{{ closed.module ? 'module' : 'driver' }}">
+    <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
+    {{ (closed.module ? 'dashboard.closed.module_off' : 'dashboard.closed.driver_off')|trans({'%count%': closed.count}) }}
+    {% if is_granted('PERM_PLUGINS_MANAGE') %}<a href="{{ path('admin_plugin_index') }}">{{ 'dashboard.closed.plugins'|trans }}</a>{% endif %}
+</div>

@@ -139,7 +139,9 @@ final class AdminUiPolishTest extends IntegrationTestCase
         $large = $this->dashboardQueries();
 
         self::assertSame($small, $large, 'no query per row');
-        self::assertLessThanOrEqual(10, $large, 'dashboard query budget (7 today: 6 aggregates + the admin user)');
+        // PM3b-4: plus the vpn module's plugin row (the menu's entries) and the disabled-driver rows (the closed-panel
+        // warning), two small reads of the plugin table, once per request.
+        self::assertLessThanOrEqual(12, $large, 'dashboard query budget (9 today: 6 aggregates + the admin user + 2 plugin reads)');
     }
 
     /**
@@ -239,6 +241,8 @@ final class AdminUiPolishTest extends IntegrationTestCase
     {
         $counter = self::getContainer()->get(QueryCounter::class);
         $this->em->clear();
+        // A request reads the plugin rows afresh (the test client keeps the services between its requests).
+        self::getContainer()->get(\App\Module\Application\ModuleState::class)->reset();
         $counter->start();
         $this->client->request('GET', '/admin');
         $queries = $counter->stop();
