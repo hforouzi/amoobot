@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Admin\UI;
 
 use App\Admin\Application\SettingsAdministration;
+use App\Admin\Security\AdminModuleGate;
 use App\Admin\UI\Support\AdminTabs;
 use App\Entity\RequiredChannel;
 use App\Entity\Setting;
@@ -40,6 +41,7 @@ final class SettingsAdminController extends AbstractController
         private readonly SettingsAdministration $settings,
         private readonly AdminTabs $tabs,
         private readonly PlanInboundUsage $planInboundUsage,
+        private readonly AdminModuleGate $modules,
     ) {
     }
 
@@ -49,6 +51,10 @@ final class SettingsAdminController extends AbstractController
         $tab = (string) $request->query->get('tab', 'sales');
         if (!array_key_exists($tab, AdminTabs::SETTINGS)) {
             $tab = 'sales';
+        }
+        // PM3b-4: a tab of a disabled module (the "plans" tab while vpn is off) does not exist; nothing is saved.
+        if (!$this->modules->settingsTabAvailable($tab)) {
+            throw $this->createNotFoundException();
         }
 
         // Branding checks its own token (saveBranding()).
@@ -129,7 +135,12 @@ final class SettingsAdminController extends AbstractController
 
     private function saveSales(Request $request, AdminAuditLogger $auditLogger): void
     {
-        $problem = $this->settings->saveSales($request->request->all());
+        $form = $request->request->all();
+        // PM3b-4: without the vpn module the form has no traffic add-on fields: their stored values are kept.
+        if (!$this->modules->moduleEnabled(AdminModuleGate::VPN)) {
+            $form = $this->settings->withStoredVpnSalesFields($form);
+        }
+        $problem = $this->settings->saveSales($form);
         if (null !== $problem) {
             $this->flash('danger', $problem['message']);
 

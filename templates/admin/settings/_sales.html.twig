@@ -1,5 +1,7 @@
-{# Settings page, "sales & renewal pricing" tab (was the renewal pricing settings page). #}
+{# Settings page, "sales & renewal pricing" tab (was the renewal pricing settings page). The traffic add-on and its
+   sales switch are the vpn module's: left out while it is off (PM3b-4; the controller keeps their stored values). #}
 {% trans_default_domain 'admin' %}
+{% set vpn_enabled = admin_module_enabled('vpn') %}
     <form method="post" action="{{ path('admin_settings', {tab: 'sales'}) }}" class="admin-form-card admin-settings-form">
         <input type="hidden" name="_token" value="{{ csrf_token(csrf) }}">
         <div class="admin-section">
@@ -31,6 +33,7 @@
             </div>
         </div>
 
+{% if vpn_enabled %}
         <div class="admin-section">
             <h2>{{ 'renewal_pricing_settings.sections.traffic_addon'|trans }}</h2>
 
@@ -54,6 +57,7 @@
                 </div>
             </div>
         </div>
+{% endif %}
 
         <div class="admin-section">
             <h2>{{ 'renewal_pricing_settings.sections.sales_status'|trans }}</h2>
@@ -68,11 +72,13 @@
                 <label class="form-check-label" for="sales_renewals_enabled">{{ 'renewal_pricing_settings.fields.sales_renewals_enabled'|trans }}</label>
                 <div class="form-text">{{ keys.sales_renewals_enabled }}</div>
             </div>
+{% if vpn_enabled %}
             <div class="admin-checkbox-row">
                 <input class="form-check-input" type="checkbox" id="sales_add_traffic_enabled" name="sales_add_traffic_enabled" {% if values.sales_add_traffic_enabled %}checked{% endif %}>
                 <label class="form-check-label" for="sales_add_traffic_enabled">{{ 'renewal_pricing_settings.fields.sales_add_traffic_enabled'|trans }}</label>
                 <div class="form-text">{{ keys.sales_add_traffic_enabled }}</div>
             </div>
+{% endif %}
 
             <div class="admin-form-row">
                 <label class="form-label" for="sales_disabled_message">{{ 'renewal_pricing_settings.fields.sales_disabled_message'|trans }}</label>

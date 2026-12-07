@@ -9,6 +9,9 @@
         {% if admin_user is defined and admin_user %}
             <p class="admin-dashboard-greeting text-muted">{{ 'dashboard.greeting'|trans({'%name%': admin_user.displayName ?: admin_user.userIdentifier}) }}</p>
         {% endif %}
+{% if overview.closed ?? null %}
+        {{ include('admin/_closed_services.html.twig', {closed: overview.closed}) }}
+{% endif %}
 
         {% if overview.attention is not null %}
             {% set waiting = overview.attention|reduce((total, card) => total + card.count, 0) %}

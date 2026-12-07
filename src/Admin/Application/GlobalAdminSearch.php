@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Admin\Application;
 
+use App\Admin\Security\AdminModuleGate;
 use App\Entity\{Order, Payment, VpnService};
 use App\Security\{AdminAccessPolicy, AdminActor, AdminPermission};
 use Doctrine\ORM\EntityManagerInterface;
@@ -11,7 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 /** Read-only GET search, bounded per group and checked before any query. */
 final class GlobalAdminSearch
 {
-    public function __construct(private readonly EntityManagerInterface $em, private readonly AdminAccessPolicy $policy, private readonly CustomerSearch $customers) {}
+    public function __construct(private readonly EntityManagerInterface $em, private readonly AdminAccessPolicy $policy, private readonly CustomerSearch $customers, private readonly AdminModuleGate $modules) {}
 
     /** @return list<array{label: string, id: int, route: string}> */
     public function search(AdminActor $actor, string $query): array
@@ -24,6 +25,8 @@ final class GlobalAdminSearch
             ['payments', Payment::class, AdminPermission::PAYMENTS_VIEW, 'admin_payment_detail'],
             ['orders', Order::class, AdminPermission::ORDERS_VIEW, 'admin_order_detail']] as [$label, $class, $permission, $route]) {
             if (!$this->policy->can($actor, $permission) || (!$numeric && VpnService::class !== $class)) { continue; }
+            // PM3b-4: no VPN services while the vpn module is off (their pages are 404 then).
+            if (VpnService::class === $class && !$this->modules->moduleEnabled(AdminModuleGate::VPN)) { continue; }
             $qb = $this->em->createQueryBuilder()->select('x.id')->from($class, 'x');
             if ($numeric) { $qb->where('x.id = :id')->setParameter('id', (int) $query); }
             else { $qb->where('x.username LIKE :term')->setParameter('term', '%'.addcslashes(ltrim($query, '@'), '%_\\').'%'); }

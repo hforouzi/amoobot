@@ -328,6 +328,7 @@ panel_connection:
     not_confirmed: 'This panel is used by an active plan: the modern mode can be chosen only after a connection test confirmed the new API (last test result - %status%). Run the connection test first, or keep the mode on Auto.'
     driver_incomplete: The modern API driver does not support every sales operation yet; the modern mode is not allowed for a panel with active plans.
     mode_kept: The connection mode was not changed.
+    driver_disabled: "Panel unavailable: its driver is disabled. Enable the driver on the plugins page first."
   title_new: Add a 3x-ui panel
   title_edit: Edit panel connection
   intro: Only the panel URL and an API token are needed. Save, then press "Test connection".
@@ -627,6 +628,9 @@ dashboard:
   shortcuts.add_plan: "Add plan"
   shortcuts.broadcast: "Send broadcast"
   shortcuts.bot_logs: "Bot logs"
+  closed.module_off: "The VPN module is disabled: %count% active service(s) are not enforced (no suspend, expiry, sync or any other panel call) until it is enabled again. Their data is kept."
+  closed.driver_off: "%count% active service(s) are on panels whose driver is disabled: they are not enforced (no suspend, expiry, sync or any other panel call) until the driver is enabled again. Their data is kept."
+  closed.plugins: "Plugins"
 
 discount:
   applies_to.all: "All"
@@ -945,6 +949,7 @@ field:
   zibal_sandbox: "Sandbox"
 
 flash:
+  panel_driver_disabled: "Panel unavailable: its driver is disabled. Nothing was sent to the panel and nothing was changed."
   customer.delete_has_wallet: "Customer #%id% has a wallet and cannot be deleted: its ledger is financial history. Nothing was deleted."
   customer.batch_delete_has_wallet: "Nothing was deleted: customer(s) #%ids% have a wallet and cannot be deleted (the wallet ledger is financial history). Deselect them and try again."
   customer.delete_is_reseller: "Customer #%id% is a reseller and cannot be deleted: orders and services point at the profile. Disable the reseller instead. Nothing was deleted."

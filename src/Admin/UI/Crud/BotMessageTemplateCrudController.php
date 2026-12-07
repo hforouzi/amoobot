@@ -5,6 +5,14 @@ declare(strict_types=1);
 namespace App\Admin\UI\Crud;
 
 use App\Admin\UI\GuideTextAdminController;
+use App\Admin\UI\Support\BotTextModules;
+use Doctrine\ORM\QueryBuilder;
+use EasyCorp\Bundle\EasyAdminBundle\Collection\FieldCollection;
+use EasyCorp\Bundle\EasyAdminBundle\Collection\FilterCollection;
+use EasyCorp\Bundle\EasyAdminBundle\Context\AdminContext;
+use EasyCorp\Bundle\EasyAdminBundle\Dto\EntityDto;
+use EasyCorp\Bundle\EasyAdminBundle\Dto\SearchDto;
+use Symfony\Component\HttpFoundation\Response;
 use App\Bot\Application\BotContentRegistry;
 use App\Bot\Application\BotTextResolver;
 use App\Entity\BotMessageTemplate;
@@ -50,7 +58,14 @@ final class BotMessageTemplateCrudController extends AbstractCrudController
         private readonly GuideStateProvider $guideState,
         private readonly EntityManagerInterface $entityManager,
         private readonly AdminUrlGenerator $adminUrlGenerator,
+        private readonly BotTextModules $modules,
     ) {
+    }
+
+    /** PM3b-4: the guide's texts are the vpn module's (BotContentRegistry::moduleMessageKeys()). */
+    private function guideShown(): bool
+    {
+        return !in_array(GuideTextRules::keys()[0] ?? '', $this->modules->hiddenMessageKeys(), true);
     }
 
     public static function getEntityFqcn(): string
@@ -82,7 +97,7 @@ final class BotMessageTemplateCrudController extends AbstractCrudController
             ->linkToUrl(fn (): string => self::guideIndexUrl($this->adminUrlGenerator))
             ->createAsGlobalAction();
 
-        return $actions->add(Crud::PAGE_INDEX, $guide);
+        return $this->guideShown() ? $actions->add(Crud::PAGE_INDEX, $guide) : $actions;
     }
 
     public function configureFilters(Filters $filters): Filters
@@ -95,7 +110,7 @@ final class BotMessageTemplateCrudController extends AbstractCrudController
         }
         ksort($categories);
 
-        return $filters->add(ChoiceFilter::new('category')->setChoices(['bot_text.category.guide' => GuideTextRules::CATEGORY] + $categories));
+        return $filters->add(ChoiceFilter::new('category')->setChoices(($this->guideShown() ? ['bot_text.category.guide' => GuideTextRules::CATEGORY] : []) + $categories));
     }
 
     public function configureFields(string $pageName): iterable
@@ -156,10 +171,57 @@ final class BotMessageTemplateCrudController extends AbstractCrudController
         parent::updateEntity($entityManager, $entityInstance);
     }
 
+    /** PM3b-4: the rows of a disabled module are not listed (BotTextModules). */
+    public function createIndexQueryBuilder(SearchDto $searchDto, EntityDto $entityDto, FieldCollection $fields, FilterCollection $filters): QueryBuilder
+    {
+        return BotTextModules::exclude(parent::createIndexQueryBuilder($searchDto, $entityDto, $fields, $filters), $this->modules->hiddenMessageKeys());
+    }
+
+    public function detail(AdminContext $context): KeyValueStore|Response
+    {
+        BotTextModules::denyHidden($context, $this->modules->hiddenMessageKeys());
+
+        return parent::detail($context);
+    }
+
+    public function edit(AdminContext $context): KeyValueStore|Response
+    {
+        BotTextModules::denyHidden($context, $this->modules->hiddenMessageKeys());
+
+        return parent::edit($context);
+    }
+
+    public function delete(AdminContext $context): KeyValueStore|Response
+    {
+        BotTextModules::denyHidden($context, $this->modules->hiddenMessageKeys());
+
+        return parent::delete($context);
+    }
+
+    /** A new row with a key of a disabled module (typed in by hand) is refused like its pages. */
+    public function persistEntity(EntityManagerInterface $entityManager, $entityInstance): void
+    {
+        if ($entityInstance instanceof BotMessageTemplate) {
+            BotTextModules::denyKey($entityInstance->getKey(), $this->modules->hiddenMessageKeys());
+        }
+
+        parent::persistEntity($entityManager, $entityInstance);
+    }
+
+    /** A batch delete naming a hidden row deletes nothing of it. */
+    public function deleteEntity(EntityManagerInterface $entityManager, $entityInstance): void
+    {
+        if ($entityInstance instanceof BotMessageTemplate) {
+            BotTextModules::denyKey($entityInstance->getKey(), $this->modules->hiddenMessageKeys());
+        }
+
+        parent::deleteEntity($entityManager, $entityInstance);
+    }
+
     public function configureResponseParameters(KeyValueStore $responseParameters): KeyValueStore
     {
         $pageName = $responseParameters->get('pageName');
-        if (Crud::PAGE_INDEX === $pageName && $this->isGuideFilter()) {
+        if (Crud::PAGE_INDEX === $pageName && $this->isGuideFilter() && $this->guideShown()) {
             $responseParameters->set('guide_overview', $this->guideOverview());
         }
         if (in_array($pageName, [Crud::PAGE_EDIT, Crud::PAGE_NEW], true)) {

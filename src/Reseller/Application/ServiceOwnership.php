@@ -8,6 +8,7 @@ use App\Entity\ServiceClaim;
 use App\Entity\ServiceOwnershipEvent;
 use App\Entity\User;
 use App\Entity\VpnService;
+use App\Module\Application\RemoteAccessGate;
 use App\Provisioning\Application\CustomerServiceFinder;
 use App\Provisioning\Application\ServiceConfigRegenerator;
 use App\Provisioning\Domain\CredentialRotationDriverInterface;
@@ -89,6 +90,7 @@ class ServiceOwnership
         private readonly LoggerInterface $logger,
         #[Autowire(service: 'limiter.claim_reset_links')]
         private readonly RateLimiterFactory $resetLimiter,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -306,6 +308,7 @@ class ServiceOwnership
                 'claims_disabled' => ClaimException::FEATURE_OFF,
                 'busy' => ClaimException::BUSY,
                 'not_claimed_by_owner' => ClaimException::NOT_FOUND,
+                'panel_closed' => ClaimException::RESET_FAILED,
                 default => ClaimException::RESET_UNSUPPORTED,
             }, $problem);
         }
@@ -446,6 +449,11 @@ class ServiceOwnership
         }
         if ($service->getUser()->getId() !== $owner->getId() || VpnServiceStatus::DELETED === $service->getStatus() || !$this->claimedBy($owner, $service)) {
             return 'not_claimed_by_owner';
+        }
+        // PM3b-4: a closed panel (the vpn module or its driver disabled) is not asked: refused before the transaction
+        // and the daily limit, so nothing is written and no reset is counted (ClaimException::RESET_FAILED).
+        if (null !== $this->gate->closedForService($service)) {
+            return 'panel_closed';
         }
         $driver = null === $service->getPanel() ? null : $this->drivers->resolve($service->getPanel());
         $protocol = strtolower((string) $service->getInbound()?->getProtocol());

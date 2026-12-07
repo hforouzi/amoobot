@@ -5,7 +5,8 @@
 {% set locale = app.request.locale %}
 <div class="ad2-dashboard">
 <header class="ad2-header">{{ include('admin/modern/_search.html.twig') }}{% if health is defined and health %}<a class="ad3-chip ad3-chip-{{ health.attention > 0 ? 'warn' : 'ok' }}" href="#system-health" data-health-chip>{{ health.attention > 0 ? 'ad3.chip.attention'|trans({'%count%': health.attention|dashboard_number(locale)}) : 'ad3.chip.ok'|trans }} · {{ include('admin/modern/_version.html.twig', {version: health.version}) }}</a>{% endif %}</header>
-<section class="ad2-card" aria-labelledby="ad2-work"><h2 id="ad2-work">{{ 'ad2.work.title'|trans }}</h2>
+{% if overview.closed ?? null %}{{ include('admin/_closed_services.html.twig', {closed: overview.closed}) }}
+{% endif %}<section class="ad2-card" aria-labelledby="ad2-work"><h2 id="ad2-work">{{ 'ad2.work.title'|trans }}</h2>
 <ul class="ad2-worklist">{% for row in overview.worklist %}<li data-work="{{ row.key }}"><span>{{ row.label|trans }} <strong>{{ row.count|dashboard_number(locale) }}</strong></span><a href="{{ path(row.route, row.parameters) }}" aria-label="{{ row.label|trans }}">{{ 'ad2.open'|trans }}</a></li>{% else %}<li>{{ 'ad2.clear'|trans }}</li>{% endfor %}</ul></section>
 <div class="ad2-kpis">
 {% if overview.today is not null %}

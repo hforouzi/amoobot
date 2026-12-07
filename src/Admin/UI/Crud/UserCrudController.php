@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Admin\UI\Crud;
 
 use App\Admin\Security\AdminCrudPermissions;
+use App\Admin\Security\AdminModuleGate;
 use App\Admin\UI\Support\AdminFormat;
 use App\Entity\Order;
 use App\Entity\User;
@@ -48,6 +49,7 @@ class UserCrudController extends AbstractCrudController
         private readonly EntityManagerInterface $entityManager,
         private readonly TranslatorInterface $translator,
         private readonly AdminFormat $format,
+        private readonly AdminModuleGate $modules,
     ) {
     }
 
@@ -220,7 +222,8 @@ class UserCrudController extends AbstractCrudController
      */
     private function link(string $url, string $html, string $controller, string $title): string
     {
-        if (!$this->isGranted(AdminCrudPermissions::view($controller))) {
+        // PM3b-4: no link to a page of a disabled module (it answers 404); the count stays.
+        if (!$this->modules->isAvailable($controller) || !$this->isGranted(AdminCrudPermissions::view($controller))) {
             return $html;
         }
 

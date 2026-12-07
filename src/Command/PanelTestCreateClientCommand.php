@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Entity\VpnInbound;
+use App\Module\Application\DriverDisabledException;
 use App\Provisioning\Domain\Dto\CreateVpnServiceRequest;
 use App\Provisioning\Infrastructure\VpnPanelDriverRegistry;
 use Doctrine\ORM\EntityManagerInterface;
@@ -53,7 +54,14 @@ final class PanelTestCreateClientCommand extends Command
             return Command::FAILURE;
         }
 
-        $driver = $this->driverRegistry->resolve($panel);
+        try {
+            $driver = $this->driverRegistry->resolve($panel);
+        } catch (DriverDisabledException) {
+            // PM3b-4: the panel's driver (or the vpn module) is disabled: nothing is sent, a plain answer.
+            $io->error('Panel unavailable: its driver is disabled. Nothing was sent to the panel.');
+
+            return Command::FAILURE;
+        }
         $username = sprintf('test_amoobot_%d', time());
         $trafficGb = 1;
         $durationDays = 1;

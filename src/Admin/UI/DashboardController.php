@@ -8,6 +8,7 @@ use App\Admin\Application\CardReceiptQueue;
 use App\Admin\Application\GlobalAdminSearch;
 use App\Admin\Application\Health\SystemHealth;
 use App\Admin\Security\AdminCrudPermissions;
+use App\Admin\Security\AdminModuleGate;
 use App\Admin\UI\Crud\AdminAuditLogCrudController;
 use App\Admin\UI\Crud\AdminUserCrudController;
 use App\Admin\UI\Crud\AppDownloadCrudController;
@@ -59,6 +60,7 @@ class DashboardController extends AbstractDashboardController
         private readonly CardReceiptQueue $cardReceipts,
         private readonly SystemHealth $health,
         private readonly AdminAccessPolicy $policy,
+        private readonly AdminModuleGate $modules,
     ) {
     }
 
@@ -221,7 +223,8 @@ class DashboardController extends AbstractDashboardController
         ];
 
         foreach ($groups as [$label, $icon, $items]) {
-            $visible = array_filter($items, fn (MenuItemInterface $item): bool => $this->isGranted((string) $item->getAsDto()->getPermission()));
+            // PM3b-4: an entry of a disabled module is left out (crudLink() gives null).
+            $visible = array_filter($items, fn (?MenuItemInterface $item): bool => null !== $item && $this->isGranted((string) $item->getAsDto()->getPermission()));
             if ([] === $visible) {
                 continue;
             }
@@ -268,10 +271,16 @@ class DashboardController extends AbstractDashboardController
     }
 
     /**
+     * The entry of a CRUD page, or null while its module is disabled (AdminModuleGate, PM3b-4).
+     *
      * @param class-string $controller
      */
-    private function crudLink(string $controller, string $label, string $icon): ControllerMenuItem
+    private function crudLink(string $controller, string $label, string $icon): ?ControllerMenuItem
     {
+        if (!$this->modules->isAvailable($controller)) {
+            return null;
+        }
+
         return MenuItem::linkTo($controller, $label, $icon)->setPermission(AdminCrudPermissions::view($controller));
     }
 }

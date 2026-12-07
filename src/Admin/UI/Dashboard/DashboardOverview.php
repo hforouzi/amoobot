@@ -12,9 +12,13 @@ use App\Entity\Order;
 use App\Entity\Payment;
 use App\Entity\User;
 use App\Entity\VpnPanel;
+use App\Entity\VpnService;
 use App\Entity\WalletTransaction;
+use App\Module\Application\ClosedPanelFilter;
+use App\Module\Application\RemoteAccessGate;
 use App\Payment\Application\Repair\StuckPaymentFinder;
 use App\Payment\Domain\PaymentStatus;
+use App\Provisioning\Domain\VpnServiceStatus;
 use App\Provisioning\Application\ServiceInboundCounts;
 use App\Security\AdminAccessPolicy;
 use App\Security\AdminActor;
@@ -50,7 +54,47 @@ final class DashboardOverview
         private readonly CardReceiptQueue $receipts,
         private readonly StuckPaymentFinder $stuck,
         private readonly ServiceInboundCounts $inbounds,
+        private readonly RemoteAccessGate $gate,
+        private readonly ClosedPanelFilter $closedPanels,
     ) {
+    }
+
+    /**
+     * PM3b-4 (docs/design/product-modules.md 4.6, "Admin sees"): while the vpn module or a panel's driver is disabled,
+     * the active services on those panels are not enforced (no suspend, sync, expiry or any other panel call). For the
+     * admins who see services, panels or plugins: how many (count) and why (module: the vpn module is off, else one or
+     * more drivers). Null when every panel is open (nothing to say; no service query then).
+     *
+     * @return array{count: int, module: bool}|null
+     */
+    public function closedServices(AdminActor $actor): ?array
+    {
+        if (!$this->policy->can($actor, AdminPermission::SERVICES_VIEW) && !$this->policy->can($actor, AdminPermission::PANELS_MANAGE) && !$this->policy->can($actor, AdminPermission::PLUGINS_MANAGE)) {
+            return null;
+        }
+        // Everything open (today's production): the plugin rows say so, no panel is read.
+        if (!$this->gate->anyPanelClosed()) {
+            return null;
+        }
+        $closed = $this->closedPanels->closedPanelIds();
+        if ([] === $closed) {
+            return null;
+        }
+        $now = $this->clock->now();
+        $qb = $this->entityManager->createQueryBuilder()->select('COUNT(s.id)')->from(VpnService::class, 's')
+            ->where('s.status = :closedActive AND (s.expiresAt IS NULL OR s.expiresAt > :closedNow)')
+            ->setParameter('closedActive', VpnServiceStatus::ACTIVE)->setParameter('closedNow', $now);
+        if (null !== $closed) {
+            $qb->andWhere('s.panel IN (:closedPanels)')->setParameter('closedPanels', $closed);
+        }
+
+        return ['count' => (int) $qb->getQuery()->getSingleScalarResult(), 'module' => null === $closed];
+    }
+
+    /** PM3b-4: the vpn module's dashboard sections (services, panels, the service work rows) exist. */
+    private function vpnEnabled(): bool
+    {
+        return $this->gate->moduleEnabled();
     }
 
     /** Modern page composition; query methods themselves have no layout dependency.
@@ -65,7 +109,7 @@ final class DashboardOverview
         sort($permissions);
         $key = 'admin_dashboard_'.$day->format('Ymd').'_'.hash('sha256', implode(',', $permissions));
         $tabs = $can(AdminPermission::PAYMENTS_VIEW) ? PaymentTabs::countByTab($this->entityManager) : null;
-        $services = $can(AdminPermission::SERVICES_VIEW) ? ServiceTabs::countByTab($this->entityManager, $now, $day) : null;
+        $services = $can(AdminPermission::SERVICES_VIEW) && $this->vpnEnabled() ? ServiceTabs::countByTab($this->entityManager, $now, $day) : null;
         $stats = $this->cache->get($key, function (ItemInterface $item) use ($can, $day): array {
             $item->expiresAfter(60);
             $sales = $can(AdminPermission::PAYMENTS_VIEW) ? $this->salesSeries($day, $can(AdminPermission::CUSTOMERS_VIEW)) : null;
@@ -79,7 +123,7 @@ final class DashboardOverview
                 'days' => null !== $sales ? $this->seriesDays($sales, $day) : null, 'customers' => $customers];
         });
         return $stats + ['worklist' => $this->worklist($actor, $tabs, $services, $now), 'payments' => $tabs, 'services' => $services,
-            'latest' => $can(AdminPermission::PAYMENTS_VIEW) ? $this->latestPayments() : null];
+            'latest' => $can(AdminPermission::PAYMENTS_VIEW) ? $this->latestPayments() : null, 'closed' => $this->closedServices($actor)];
     }
 
     /** Money actually received: wallet spending is excluded, top-ups use their ledger credit.
@@ -165,7 +209,7 @@ final class DashboardOverview
             $add('needs_review', $payments['needs_review'], 'admin_payment_index', ['tab' => 'needs_review']);
             $add('undelivered', $payments['provisioning_failed'] + $this->stuck->count($now->modify('-30 minutes')), 'admin_payment_worklist', []);
         }
-        if ($this->policy->can($actor, AdminPermission::SERVICES_VIEW)) {
+        if ($this->policy->can($actor, AdminPermission::SERVICES_VIEW) && $this->vpnEnabled()) {
             $services ??= ServiceTabs::countByTab($this->entityManager, $now, $this->calendar->midnight($now));
             $add('expiring_today', $services['expiring_today'], 'admin_vpn_service_index', ['dashboard_day' => $now->setTimezone(new \DateTimeZone(AdminCalendar::TIMEZONE))->format('Y-m-d')]);
             $add('inbounds', count($this->inbounds->notConnectedByService()), 'admin_vpn_service_index', ['inbounds' => 'not_connected']);
@@ -182,6 +226,7 @@ final class DashboardOverview
      *     panels: list<array{id: int, title: string, active: bool, state: string, badge: string, checkedAt: ?\DateTimeImmutable}>|null,
      *     wallets: array{outstanding: int, creditUsed: int, creditLimit: int, wallets: int}|null,
      *     shortcuts: list<array{key: string, label: string, icon: string, route: string}>,
+     *     closed: array{count: int, module: bool}|null,
      * }
      */
     public function for(AdminActor $actor): array
@@ -193,8 +238,9 @@ final class DashboardOverview
             'today' => $can(AdminPermission::ORDERS_VIEW) || $can(AdminPermission::PAYMENTS_VIEW) || $can(AdminPermission::CUSTOMERS_VIEW)
                 ? $this->today($can(AdminPermission::ORDERS_VIEW), $can(AdminPermission::PAYMENTS_VIEW), $can(AdminPermission::CUSTOMERS_VIEW))
                 : null,
-            'services' => $can(AdminPermission::SERVICES_VIEW) ? $this->services() : null,
-            'panels' => $can(AdminPermission::PANELS_MANAGE) ? $this->panels() : null,
+            // PM3b-4: the services and panels sections are the vpn module's.
+            'services' => $can(AdminPermission::SERVICES_VIEW) && $this->vpnEnabled() ? $this->services() : null,
+            'panels' => $can(AdminPermission::PANELS_MANAGE) && $this->vpnEnabled() ? $this->panels() : null,
             // One aggregate query: what customers hold and the credit exposure.
             'wallets' => $can(AdminPermission::WALLETS_VIEW) ? $this->walletQueries->totals() : null,
             'shortcuts' => array_values(array_filter([
@@ -202,6 +248,7 @@ final class DashboardOverview
                 $can(AdminPermission::BROADCAST_SEND) ? ['key' => 'broadcast', 'label' => 'dashboard.shortcuts.broadcast', 'icon' => 'fa fa-bullhorn', 'route' => 'admin_broadcast_message_new'] : null,
                 $can(AdminPermission::LOGS_VIEW) ? ['key' => 'bot_logs', 'label' => 'dashboard.shortcuts.bot_logs', 'icon' => 'fa fa-file-text', 'route' => 'admin_logs_bot_messages_index'] : null,
             ])),
+            'closed' => $this->closedServices($actor),
         ];
     }
 

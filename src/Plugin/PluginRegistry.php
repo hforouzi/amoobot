@@ -36,6 +36,25 @@ final class PluginRegistry
             ->findBy(['status' => Plugin::STATUS_ENABLED], ['code' => 'ASC']);
     }
 
+    /**
+     * PM3b-4: the codes of the driver rows of this product module that are not enabled (one query).
+     *
+     * @return list<string>
+     */
+    public function notEnabledDriverCodes(string $module): array
+    {
+        $codes = [];
+        foreach ($this->entityManager->getRepository(Plugin::class)->createQueryBuilder('plugin')
+            ->where('plugin.status <> :enabled')->setParameter('enabled', Plugin::STATUS_ENABLED)
+            ->getQuery()->getResult() as $plugin) {
+            if ($plugin->isDriver() && $module === $plugin->module()) {
+                $codes[] = $plugin->getCode();
+            }
+        }
+
+        return $codes;
+    }
+
     public function findByCode(string $code): ?Plugin
     {
         $plugin = $this->entityManager->getRepository(Plugin::class)->findOneBy(['code' => $code]);
