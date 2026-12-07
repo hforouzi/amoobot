@@ -19,10 +19,13 @@ final class TrialCheckout
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly TrialAccountService $trialAccountService,
+        private readonly PlanSaleRule $saleRule,
     ) {
     }
 
     /**
+     * The trial plans offered now: active, and their panel open (PM3b-3a, PlanSaleRule::offersTrial()).
+     *
      * @return list<TrialPlan>
      */
     public function activePlans(): array
@@ -37,7 +40,7 @@ final class TrialCheckout
             ->getQuery()
             ->getResult();
 
-        return $trialPlans;
+        return array_values(array_filter($trialPlans, $this->saleRule->offersTrial(...)));
     }
 
     public function activePlan(int $trialPlanId): ?TrialPlan

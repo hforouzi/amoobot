@@ -22,6 +22,7 @@ use App\Shared\Infrastructure\TransactionRollback;
 use App\Shop\Application\Checkout\PaymentStarter;
 use App\Shop\Application\Catalog\TrialBackingPlans;
 use App\Shop\Application\Checkout\PlanCatalog;
+use App\Shop\Application\Checkout\PlanSaleRule;
 use App\Shop\Application\Checkout\PlanOptions;
 use App\Shop\Application\OrderTrackingCodeService;
 use App\Shop\Application\SalesSettingsProvider;
@@ -103,6 +104,7 @@ class ResellerCheckout
         private readonly PaymentStarter $paymentStarter,
         private readonly LoggerInterface $logger,
         private readonly TrialBackingPlans $trialBacking,
+        private readonly PlanSaleRule $saleRule,
     ) {
     }
 
@@ -262,6 +264,7 @@ class ResellerCheckout
             throw new ResellerException('sales_closed');
         }
         $service = $this->soldService($reseller, $serviceId);
+        $this->assertServiceOrders($service);
         $quote = $this->pricing->quoteRenewal($reseller, $service)[0];
 
         return [$reseller, $service, $quote, $this->confirmations->issue($reseller, ResellerConfirmations::KIND_RENEWAL, $serviceId, 0, 0, $quote->wholesaleAmount)];
@@ -283,6 +286,7 @@ class ResellerCheckout
                 throw new ResellerException('sales_closed');
             }
             $service = $this->soldService($reseller, $serviceId);
+            $this->assertServiceOrders($service);
             [$quote, $renewal, $plan] = $this->pricing->quoteRenewal($reseller, $service);
 
             return [$quote, (new Order())
@@ -322,6 +326,7 @@ class ResellerCheckout
         // His service first: anybody else's (or none) is service_not_sold_by_you (not found), even while add-traffic is closed.
         $service = $this->soldService($reseller, $serviceId);
         $this->assertAddTrafficOpen($trafficGb);
+        $this->assertServiceOrders($service);
         $quote = $this->pricing->quoteAddTraffic($reseller, $service, $trafficGb);
 
         return [$reseller, $service, $quote, $this->confirmations->issue($reseller, ResellerConfirmations::KIND_TRAFFIC, $serviceId, $trafficGb, 0, $quote->wholesaleAmount)];
@@ -341,6 +346,7 @@ class ResellerCheckout
         return $this->purchase($user, ResellerConfirmations::KIND_TRAFFIC, $serviceId, $trafficGb, 0, $confirmation, function (Reseller $reseller) use ($serviceId, $trafficGb): array {
             $service = $this->soldService($reseller, $serviceId);
             $this->assertAddTrafficOpen($trafficGb);
+            $this->assertServiceOrders($service);
             $quote = $this->pricing->quoteAddTraffic($reseller, $service, $trafficGb);
             $plan = $service->getOrder()?->getPlan() ?? throw new ResellerException('price_unavailable');
 
@@ -570,6 +576,19 @@ class ResellerCheckout
         }
 
         return $service;
+    }
+
+    /**
+     * PM3b-3a: no renewal or extra traffic for a service on a closed panel (the vpn module or its driver disabled), before
+     * any order or debit (WalletPayment::open() asks again).
+     *
+     * @throws ResellerException sales_closed
+     */
+    private function assertServiceOrders(VpnService $service): void
+    {
+        if (!$this->saleRule->acceptsServiceOrder($service)) {
+            throw new ResellerException('sales_closed');
+        }
     }
 
     /**
