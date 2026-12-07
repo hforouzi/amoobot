@@ -476,6 +476,13 @@ class ServiceManagementService
             return;
         }
 
+        // PM3b-3a: a service on a closed panel (vpn module or its driver disabled) is not renewed; nothing is written.
+        if (!$this->serviceOrderCheckout->acceptsOrders($service)) {
+            $this->showPopupOrMessage($chatId, $callbackId, 'امکان تمدید این سرویس وجود ندارد.', 'renewal_panel_closed');
+
+            return;
+        }
+
         if ($this->offerNewPlanInstead($service, $chatId, $callbackId, self::NO_PLAN_RENEWAL, $adminMode)) {
             return;
         }
@@ -535,6 +542,13 @@ class ServiceManagementService
             return;
         }
 
+        // PM3b-3a: a service on a closed panel (vpn module or its driver disabled) is not renewed; nothing is written.
+        if (!$this->serviceOrderCheckout->acceptsOrders($service)) {
+            $this->showPopupOrMessage($chatId, $callbackId, 'امکان تمدید این سرویس وجود ندارد.', 'renewal_confirm_panel_closed');
+
+            return;
+        }
+
         if ($this->offerNewPlanInstead($service, $chatId, $callbackId, self::NO_PLAN_RENEWAL, $adminMode)) {
             return;
         }
@@ -580,6 +594,13 @@ class ServiceManagementService
 
         if (VpnServiceStatus::DELETED === $service->getStatus()) {
             $this->showPopupOrMessage($chatId, $callbackId, 'سرویس معتبر نیست.', 'deleted_service_add_traffic_order');
+
+            return;
+        }
+
+        // PM3b-3a: no extra traffic for a service on a closed panel (vpn module or its driver disabled); nothing is written.
+        if (!$this->serviceOrderCheckout->acceptsOrders($service)) {
+            $this->showPopupOrMessage($chatId, $callbackId, 'امکان خرید حجم اضافه برای این سرویس وجود ندارد.', 'traffic_addon_panel_closed');
 
             return;
         }
@@ -725,6 +746,13 @@ class ServiceManagementService
         $service = $this->entityManager->getRepository(VpnService::class)->find($serviceId);
         if (!$service instanceof VpnService || $service->getUser()->getId() !== $account->getUser()->getId() || VpnServiceStatus::DELETED === $service->getStatus()) {
             $this->showPopupOrMessage($chatId, $callbackId, 'سرویس معتبر نیست.', 'invalid_add_traffic_service_confirm');
+
+            return;
+        }
+
+        // PM3b-3a: no extra traffic for a service on a closed panel (vpn module or its driver disabled); nothing is written.
+        if (!$this->serviceOrderCheckout->acceptsOrders($service)) {
+            $this->showPopupOrMessage($chatId, $callbackId, 'امکان خرید حجم اضافه برای این سرویس وجود ندارد.', 'traffic_addon_confirm_panel_closed');
 
             return;
         }

@@ -40,7 +40,18 @@ final class ServiceOrderCheckout
         private readonly RenewalSettingsProvider $renewalSettings,
         private readonly OrderTrackingCodeService $orderTrackingCodeService,
         private readonly NewServiceCheckout $newServiceCheckout,
+        private readonly PlanSaleRule $saleRule,
     ) {
+    }
+
+    /**
+     * PM3b-3a: the service may be renewed or get extra traffic now, its panel open (the vpn module and its driver
+     * enabled; PlanSaleRule::acceptsServiceOrder()). Asked before a draft or an order is created, so nothing is written
+     * for a closed panel; payment asks again (PlanSaleRule::acceptsPayment()).
+     */
+    public function acceptsOrders(VpnService $service): bool
+    {
+        return $this->saleRule->acceptsServiceOrder($service);
     }
 
     /** What renewing costs, or null when the service has no plan to renew from or the price is zero. */
@@ -231,7 +242,8 @@ final class ServiceOrderCheckout
 
     /**
      * The RENEWAL / ADD_TRAFFIC order of a pending draft (WAITING_PAYMENT, targeting the service; the draft becomes
-     * CONFIRMED). Null when the draft is of another kind or its service is gone.
+     * CONFIRMED). Null when the draft is of another kind, its service is gone or its panel is closed (PM3b-3a: nothing
+     * is written then).
      */
     public function createOrderFromDraft(OrderDraft $draft): ?Order
     {
@@ -243,7 +255,7 @@ final class ServiceOrderCheckout
 
         $targetServiceId = (int) ($data['targetServiceId'] ?? 0);
         $targetService = $targetServiceId > 0 ? $this->entityManager->getRepository(VpnService::class)->find($targetServiceId) : null;
-        if (!$targetService instanceof VpnService) {
+        if (!$targetService instanceof VpnService || !$this->acceptsOrders($targetService)) {
             return null;
         }
 

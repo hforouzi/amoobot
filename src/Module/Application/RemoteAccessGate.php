@@ -72,20 +72,23 @@ final class RemoteAccessGate
      */
     public function closedForService(VpnService $service): ?string
     {
+        return $this->closedForPanel($service->getPanel());
+    }
+
+    /**
+     * PM3b-3a: why nothing may be sold on this panel ('module_disabled' or 'driver_disabled'), or null. The rules of
+     * closedForService(): without a panel only the module decides, and a type no driver serves is not "disabled" (its
+     * plans stay as sellable as before; the existing "no driver" failures handle them).
+     *
+     * @phpstan-impure
+     */
+    public function closedForPanel(?VpnPanel $panel): ?string
+    {
         if (!$this->state->isEnabled(self::MODULE)) {
             return 'module_disabled';
         }
-        $panel = $service->getPanel();
-        if (null === $panel) {
-            return null;
-        }
-        foreach (self::driverCodes($panel) as $code) {
-            if ($this->state->isDriverKnown(self::MODULE, $code) && !$this->state->isDriverEnabled(self::MODULE, $code)) {
-                return 'driver_disabled';
-            }
-        }
 
-        return null;
+        return null !== $panel && $this->driverDisabled($panel) ? 'driver_disabled' : null;
     }
 
     /**
@@ -106,15 +109,28 @@ final class RemoteAccessGate
         }
         $ids = [];
         foreach ($panels as $panel) {
-            foreach (self::driverCodes($panel) as $code) {
-                if ($this->state->isDriverKnown(self::MODULE, $code) && !$this->state->isDriverEnabled(self::MODULE, $code)) {
-                    $ids[] = (int) $panel->getId();
-                    break;
-                }
+            if ($this->driverDisabled($panel)) {
+                $ids[] = (int) $panel->getId();
             }
         }
 
         return $ids;
+    }
+
+    /**
+     * A driver of this panel exists and is disabled (a type no driver serves is not "disabled").
+     *
+     * @phpstan-impure
+     */
+    private function driverDisabled(VpnPanel $panel): bool
+    {
+        foreach (self::driverCodes($panel) as $code) {
+            if ($this->state->isDriverKnown(self::MODULE, $code) && !$this->state->isDriverEnabled(self::MODULE, $code)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

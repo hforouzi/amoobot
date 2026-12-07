@@ -105,6 +105,7 @@ final class MiniAppCheckout
     {
         $service = $this->service($user, $serviceId);
         self::requireOrder($service, 'renewal_new_plan');
+        $this->requireServiceOrders($service, 'renewal_unavailable');
         $quote = $this->serviceOrderCheckout->renewalQuote($service) ?? throw new CheckoutFailure('renewal_unavailable', 409);
         $price = new PriceCalculationResult($quote->baseAmount, $quote->globalDiscountPercent, $quote->globalDiscountAmount, $quote->amount, $quote->amount);
 
@@ -116,6 +117,7 @@ final class MiniAppCheckout
         $this->requireOpen($this->salesSettings->renewalsEnabled());
         $service = $this->service($user, $serviceId);
         self::requireOrder($service, 'renewal_new_plan');
+        $this->requireServiceOrders($service, 'renewal_unavailable');
         $quote = $this->serviceOrderCheckout->renewalQuote($service) ?? throw new CheckoutFailure('renewal_unavailable', 409);
         $this->requireUsableCode($this->quoteRenewal($user, $serviceId, $discountCode));
 
@@ -131,6 +133,7 @@ final class MiniAppCheckout
     {
         $service = $this->service($user, $serviceId);
         self::requireOrder($service, 'add_traffic_new_plan');
+        $this->requireServiceOrders($service, 'add_traffic_unavailable');
         $plan = $this->serviceOrderCheckout->addTrafficPlan($service) ?? throw new CheckoutFailure('add_traffic_unavailable', 409);
         $trafficGb = self::intOrNull($trafficGb);
         if (null === $trafficGb || !$this->serviceOrderCheckout->isValidAddTrafficAmount($trafficGb)) {
@@ -146,6 +149,7 @@ final class MiniAppCheckout
         $this->requireOpen($this->salesSettings->addTrafficEnabled() && $this->trafficAddonSettings->canPurchase());
         $service = $this->service($user, $serviceId);
         self::requireOrder($service, 'add_traffic_new_plan');
+        $this->requireServiceOrders($service, 'add_traffic_unavailable');
         $this->requireUsableCode($this->quoteAddTraffic($user, $serviceId, $trafficGb, $discountCode));
         $trafficGb = (int) self::intOrNull($trafficGb);
         $plan = $this->serviceOrderCheckout->addTrafficPlan($service) ?? throw new CheckoutFailure('add_traffic_unavailable', 409);
@@ -351,6 +355,17 @@ final class MiniAppCheckout
     private function service(User $user, int $serviceId): VpnService
     {
         return $this->customerServices->ownedBy($user, $serviceId) ?? throw new CheckoutFailure('service_not_found', 404);
+    }
+
+    /**
+     * PM3b-3a: no renewal or extra traffic for a service on a closed panel (the vpn module or its driver disabled),
+     * refused before a draft or an order is written, with the existing "unavailable" error.
+     */
+    private function requireServiceOrders(VpnService $service, string $error): void
+    {
+        if (!$this->serviceOrderCheckout->acceptsOrders($service)) {
+            throw new CheckoutFailure($error, 409);
+        }
     }
 
     /** A service without an order (imported from the panel) has no plan to price this from: buy a new plan instead. */
