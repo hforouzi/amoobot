@@ -136,7 +136,9 @@ final class MultiInboundSchemaTest extends IntegrationTestCase
         $queries = $counter->stop();
 
         self::assertCount(5, $forSale);
-        self::assertLessThanOrEqual(3, $queries, 'plans, their additional inbounds and inbounds/panels in a fixed number of queries, not one per plan');
+        // 3, plus (PM3b-3a) the plugin rows of the vpn module and of the panel's driver, read once per request by
+        // ModuleState for the closed-panel sale rule.
+        self::assertLessThanOrEqual(5, $queries, 'plans, their additional inbounds and inbounds/panels in a fixed number of queries, not one per plan');
     }
 
     /**
