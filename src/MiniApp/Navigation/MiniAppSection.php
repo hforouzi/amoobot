@@ -18,6 +18,8 @@ final class MiniAppSection
      * @param list<AdminPermission> $anyOf  needs at least one of these (empty: the audience alone decides)
      * @param string|null           $parent a top-level section key: listed on the parent's page, not in the bottom navigation
      * @param string|null           $route  where it opens; null: not built yet (shown as "coming soon")
+     * @param string|null           $module the product module it belongs to (PM3b-3b): gone (hidden, 404) while that
+     *                                      module is disabled; null: always there
      */
     public function __construct(
         public readonly string $key,
@@ -28,6 +30,7 @@ final class MiniAppSection
         public readonly array $anyOf = [],
         public readonly ?string $parent = null,
         public readonly ?string $route = null,
+        public readonly ?string $module = null,
     ) {
     }
 }

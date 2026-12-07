@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Subscription\UI;
 
 use App\Entity\AppDownload;
+use App\Module\Application\RemoteAccessGate;
 use App\Subscription\Application\AppDownloadStorage;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -30,6 +31,7 @@ final class AppDownloadController
         #[Autowire(service: 'limiter.app_download')]
         private readonly RateLimiterFactory $limiter,
         private readonly LoggerInterface $logger,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -41,7 +43,8 @@ final class AppDownloadController
             return $this->headers(new Response('', Response::HTTP_TOO_MANY_REQUESTS, ['Retry-After' => (string) max(1, $limit->getRetryAfter()->getTimestamp() - time())]));
         }
 
-        $download = $this->entityManager->find(AppDownload::class, $id);
+        // PM3b-3b: the client apps are the vpn module's: none while it is off.
+        $download = $this->gate->moduleEnabled() ? $this->entityManager->find(AppDownload::class, $id) : null;
         if (!$download instanceof AppDownload || !$download->isActive()) {
             return $this->notFound();
         }

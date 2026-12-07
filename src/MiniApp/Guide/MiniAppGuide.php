@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MiniApp\Guide;
 
 use App\Bot\Application\BotTextResolver;
+use App\Module\Application\RemoteAccessGate;
 use App\Subscription\Domain\ClientPlatform;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Twig\Environment;
@@ -29,6 +30,7 @@ final class MiniAppGuide
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly GuideClientApps $clientApps,
         private readonly Environment $twig,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -37,6 +39,10 @@ final class MiniAppGuide
      */
     public function topics(string $locale, ?GuideState $state = null, ?ClientPlatform $platform = null): array
     {
+        // PM3b-3b: the guide is the vpn module's (buying, connecting, renewing a VPN service): none while it is off.
+        if (!$this->gate->moduleEnabled()) {
+            return [];
+        }
         $state ??= $this->stateProvider->current();
         $candidates = [];
         foreach (GuideTopic::cases() as $topic) {
@@ -111,6 +117,9 @@ final class MiniAppGuide
      */
     public function isListed(GuideTopic $topic, string $locale, ?\Closure $state = null): bool
     {
+        if (!$this->gate->moduleEnabled()) {
+            return false;
+        }
         $state ??= $this->stateProvider->current(...);
         // Topic visibility only ever needs features to be ON: a topic shown with everything off is always shown.
         $nothingOn = new GuideState([]);

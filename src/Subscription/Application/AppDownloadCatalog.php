@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Subscription\Application;
 
 use App\Entity\AppDownload;
+use App\Module\Application\RemoteAccessGate;
 use App\Shared\Application\BrandDomain;
 use App\Shared\Application\SiteUrls;
 use App\Subscription\Domain\ClientPlatform;
@@ -14,6 +15,10 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 /**
  * Active app downloads, for the subscription page, the bot and client apps' "Install app" buttons.
  */
+/**
+ * PM3b-3b: the downloads are the vpn module's (client apps): none while it is off (the bot's downloads button and
+ * answer, the Mini App's apps page and the guide; /d/{id} answers 404 itself).
+ */
 final class AppDownloadCatalog
 {
     public function __construct(
@@ -21,6 +26,7 @@ final class AppDownloadCatalog
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly SiteUrls $urls,
         private readonly BrandDomain $brand,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -31,6 +37,9 @@ final class AppDownloadCatalog
      */
     public function active(?ClientPlatform $first = null): array
     {
+        if (!$this->gate->moduleEnabled()) {
+            return [];
+        }
         /** @var list<AppDownload> $downloads */
         $downloads = $this->entityManager->getRepository(AppDownload::class)->findBy(['isActive' => true], ['sortOrder' => 'ASC', 'title' => 'ASC', 'id' => 'ASC']);
         $rank = array_flip(ClientPlatform::ordered($first));
@@ -41,7 +50,7 @@ final class AppDownloadCatalog
 
     public function hasActive(): bool
     {
-        return null !== $this->entityManager->getRepository(AppDownload::class)->findOneBy(['isActive' => true]);
+        return $this->gate->moduleEnabled() && null !== $this->entityManager->getRepository(AppDownload::class)->findOneBy(['isActive' => true]);
     }
 
     /**

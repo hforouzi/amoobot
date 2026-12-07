@@ -13,6 +13,7 @@ use App\Shop\Application\SalesSettingsProvider;
 use App\Security\AdminPermission;
 use App\MiniApp\Application\MiniAppLinks;
 use App\Subscription\Application\AppDownloadCatalog;
+use App\Module\Application\RemoteAccessGate;
 use App\Wallet\Application\WalletSettings;
 
 class TelegramKeyboardFactory
@@ -23,6 +24,7 @@ class TelegramKeyboardFactory
         private readonly AppDownloadCatalog $appDownloads,
         private readonly MiniAppLinks $miniAppLinks,
         private readonly WalletSettings $walletSettings,
+        private readonly RemoteAccessGate $remoteAccessGate,
     )
     {
     }
@@ -58,10 +60,14 @@ class TelegramKeyboardFactory
         }
 
         $mainRow = [];
-        if ($this->salesSettingsProvider->newOrdersEnabled()) {
+        // PM3b-3b: buying and the trial are the vpn module's; without it only "my services" (read-only) stays.
+        $vpn = $this->remoteAccessGate->moduleEnabled();
+        if ($vpn && $this->salesSettingsProvider->newOrdersEnabled()) {
             $mainRow[] = ['text' => $this->button('button.main.buy_service')];
         }
-        $mainRow[] = ['text' => $this->button('button.main.trial_account')];
+        if ($vpn) {
+            $mainRow[] = ['text' => $this->button('button.main.trial_account')];
+        }
         $mainRow[] = ['text' => $this->button('button.main.my_services')];
         $keyboard[] = $mainRow;
 
@@ -555,23 +561,29 @@ class TelegramKeyboardFactory
     /**
      * @return array<string, array<array<array<string, string>>>>
      */
-    public function userServiceDetail(int $serviceId, bool $canRenew = true, bool $canAddTraffic = true, ?string $subscriptionPageUrl = null, bool $canResetLinks = false): array
+    public function userServiceDetail(int $serviceId, bool $canRenew = true, bool $canAddTraffic = true, ?string $subscriptionPageUrl = null, bool $canResetLinks = false, bool $canSendLink = true, bool $canSendQr = true, bool $canResendConfig = true, bool $canRefresh = true): array
     {
         $rows = [];
         if (null !== $subscriptionPageUrl) {
             $rows[] = [['text' => $this->button('button.service.page'), 'url' => $subscriptionPageUrl]];
         }
-        $rows = [
-            ...$rows,
+        // PM3b-3b: a service on a closed panel offers none of these (VpnProductModule::customerActions()); a row left
+        // without a button is dropped. All offered: the two rows as before.
+        foreach ([
             [
-                ['text' => $this->button('button.service.subscription'), 'callback_data' => 'service_subscription:'.$serviceId],
-                ['text' => $this->button('button.service.qr'), 'callback_data' => 'service_subscription_qr:'.$serviceId],
+                [$canSendLink, ['text' => $this->button('button.service.subscription'), 'callback_data' => 'service_subscription:'.$serviceId]],
+                [$canSendQr, ['text' => $this->button('button.service.qr'), 'callback_data' => 'service_subscription_qr:'.$serviceId]],
             ],
             [
-                ['text' => $this->button('button.service.configs'), 'callback_data' => 'service_resend_config:'.$serviceId],
-                ['text' => $this->button('button.service.refresh_usage'), 'callback_data' => 'service_sync_usage:'.$serviceId],
+                [$canResendConfig, ['text' => $this->button('button.service.configs'), 'callback_data' => 'service_resend_config:'.$serviceId]],
+                [$canRefresh, ['text' => $this->button('button.service.refresh_usage'), 'callback_data' => 'service_sync_usage:'.$serviceId]],
             ],
-        ];
+        ] as $candidates) {
+            $row = array_values(array_map(static fn (array $c): array => $c[1], array_filter($candidates, static fn (array $c): bool => $c[0])));
+            if ([] !== $row) {
+                $rows[] = $row;
+            }
+        }
         $miniAppUrl = $this->miniAppLinks->forTelegram($serviceId);
         if (null !== $miniAppUrl) {
             $rows[] = [['text' => $this->button('button.service.miniapp'), 'web_app' => ['url' => $miniAppUrl]]];

@@ -2030,7 +2030,9 @@ ceiling), currency and payment gateway coupling to product (none: gateways per i
 
 13. 3x-ui modern and legacy: two driver codes, or one with probe-dependent capabilities (2.3)? And should the legacy
     driver be retired, given that it can't follow the H0 rule?
-14. Customers' view of a disabled module's services: read-only list, or hidden (4.6)?
+14. ~~Customers' view of a disabled module's services: read-only list, or hidden (4.6)?~~ **Decided in PM3b-3b:
+    read-only.** The bot and the Mini App still list the services and show their stored data; no action, page link,
+    shop, client apps or guide is offered, and `/s/{token}` and `/d/{id}` answer 404 while the module is off.
 15. SSH key only, password only, or both? Opinion: both, default key, reveal in the Mini App only.
 16. Images: official only, or prepared snapshots?
 17. Should the `Order.status` value `provisioned` be split, or is "paid and queued" acceptable under that name (2.5)?

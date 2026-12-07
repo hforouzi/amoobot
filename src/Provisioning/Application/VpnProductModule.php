@@ -8,6 +8,7 @@ use App\Bot\Application\ServiceManagementService;
 use App\Bot\Application\VpnAccessMessageFormatter;
 use App\Entity\Order;
 use App\Entity\VpnService;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Domain\CustomerActionInput;
 use App\Module\Domain\CustomerActionResult;
 use App\Module\Domain\CustomerActions;
@@ -40,6 +41,12 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
  *   lists are not unified, design 2.4).
  * - runCustomerAction: the bot's delivery into the customer's chat (ServiceManagementService::sendSubscription(),
  *   sendSubscriptionQr(), resendConfig() without admin mode) and ServiceUsageSyncService::syncOne() for 'refresh'.
+ *
+ * PM3b-3b (design 4.6, 4.7): a service whose panel is closed (RemoteAccessGate::closedForService(): the vpn module or
+ * the panel's driver disabled) is shown from its stored data and offers no action (customerActions() is empty), and
+ * runCustomerAction() refuses before any panel call: the bot's generic "try again later" answer for a delivery, failed
+ * for a refresh. Its page link stays while only the driver is disabled (/s/ renders the stored data) and is gone while
+ * the module is off (/s/ answers 404). An open panel: everything as before.
  */
 final class VpnProductModule implements ProductModuleInterface
 {
@@ -69,6 +76,7 @@ final class VpnProductModule implements ProductModuleInterface
         private readonly ServiceUsageSyncService $usageSync,
         #[AutowireServiceClosure(ServiceManagementService::class)]
         private readonly \Closure $botServices,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -123,6 +131,11 @@ final class VpnProductModule implements ProductModuleInterface
 
     public function customerActions(VpnService $service, string $channel): CustomerActions
     {
+        $closed = $this->gate->closedForService($service);
+        if (null !== $closed) {
+            return $this->closedActions($service, $channel, $closed);
+        }
+
         return match ($channel) {
             CustomerActions::CHANNEL_BOT => $this->botActions($service),
             CustomerActions::CHANNEL_MINIAPP => $this->miniAppActions($service),
@@ -133,6 +146,13 @@ final class VpnProductModule implements ProductModuleInterface
     public function runCustomerAction(VpnService $service, string $action, CustomerActionInput $input): CustomerActionResult
     {
         $serviceId = (int) $service->getId();
+        if (null !== $this->gate->closedForService($service)) {
+            if (CustomerActions::REFRESH !== $action) {
+                ($this->botServices)()->answerPanelUnavailable($input->chatId, '' === $input->callbackId ? null : $input->callbackId, 'customer_action_'.$action.'_closed');
+            }
+
+            return CustomerActionResult::failed();
+        }
         switch ($action) {
             case CustomerActions::SEND_LINK:
                 ($this->botServices)()->sendSubscription($input->account, $serviceId, $input->chatId, $input->callbackId);
@@ -150,6 +170,25 @@ final class VpnProductModule implements ProductModuleInterface
         }
 
         return CustomerActionResult::done();
+    }
+
+    /**
+     * PM3b-3b: a service on a closed panel offers nothing. The page link (bot: not for a deleted service, as in
+     * botActions()) only while the module is on.
+     */
+    private function closedActions(VpnService $service, string $channel, string $reason): CustomerActions
+    {
+        if (!in_array($channel, [CustomerActions::CHANNEL_BOT, CustomerActions::CHANNEL_MINIAPP], true)) {
+            throw new \InvalidArgumentException(sprintf('The "%s" module has no customer channel "%s".', self::TYPE, $channel));
+        }
+        if ('module_disabled' === $reason) {
+            return new CustomerActions([]);
+        }
+        if (CustomerActions::CHANNEL_MINIAPP === $channel) {
+            return new CustomerActions([], $this->pageUrl->forService($service));
+        }
+
+        return new CustomerActions([], VpnServiceStatus::DELETED !== $service->getStatus() ? $this->pageUrl->forTelegram($service) : null);
     }
 
     /**

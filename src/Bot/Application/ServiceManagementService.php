@@ -17,6 +17,7 @@ use App\Entity\StorePaymentMethod;
 use App\Entity\TelegramAccount;
 use App\Entity\User;
 use App\Entity\VpnService;
+use App\Module\Application\RemoteAccessGate;
 use App\Payment\Domain\PaymentStatus;
 use App\Payment\Domain\GatewayPayableAmount;
 use App\Payment\Domain\PaymentGatewayType;
@@ -64,6 +65,8 @@ class ServiceManagementService
     /** A service without a plan (imported from the panel): what renewal and extra traffic answer instead. */
     public const NO_PLAN_RENEWAL = 'این سرویس پلن ندارد. برای تمدید، یک پلن جدید بخرید.';
     public const NO_PLAN_ADD_TRAFFIC = 'این سرویس پلن ندارد. برای حجم بیشتر، یک پلن جدید بخرید.';
+    /** PM3b-3b: the answer to an action that needs a closed panel (the existing "panel failed, try later" text). */
+    public const PANEL_UNAVAILABLE = 'دریافت کانفیگ از پنل با خطا مواجه شد. لطفاً بعداً دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.';
 
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
@@ -84,6 +87,7 @@ class ServiceManagementService
         private readonly WalletPayment $walletPayment,
         private readonly LinksUpdatingNotice $linksUpdatingNotice,
         private readonly ProductModuleResolver $productModules,
+        private readonly RemoteAccessGate $remoteAccessGate,
     ) {
     }
 
@@ -217,6 +221,11 @@ class ServiceManagementService
             return;
         }
 
+        // PM3b-3b: nothing that needs the panel while it is closed (vpn module or its driver disabled).
+        if ($this->refusedAsClosed($service, $chatId, $callbackId, 'service_subscription_closed')) {
+            return;
+        }
+
         $view = $this->customerView($service);
         if (!$this->ensureFreshConfigBeforeDelivery($chatId, $service, 'telegram_subscription', $view)) {
             $this->acknowledgeCallback($callbackId);
@@ -274,6 +283,11 @@ class ServiceManagementService
             return;
         }
 
+        // PM3b-3b: nothing that needs the panel while it is closed (vpn module or its driver disabled).
+        if ($this->refusedAsClosed($service, $chatId, $callbackId, 'service_resend_config_closed')) {
+            return;
+        }
+
         $view = $this->customerView($service);
         if (!$this->ensureFreshConfigBeforeDelivery($chatId, $service, 'telegram_resend_config', $view)) {
             $this->acknowledgeCallback($callbackId);
@@ -309,6 +323,11 @@ class ServiceManagementService
         if (!$service instanceof VpnService || $service->getUser()->getId() !== $account->getUser()->getId()) {
             $this->showPopupOrMessage($chatId, $callbackId, 'سرویس معتبر نیست.', 'invalid_service_subscription_qr');
 
+            return;
+        }
+
+        // PM3b-3b: nothing that needs the panel while it is closed (vpn module or its driver disabled).
+        if ($this->refusedAsClosed($service, $chatId, $callbackId, 'service_subscription_qr_closed')) {
             return;
         }
 
@@ -415,6 +434,11 @@ class ServiceManagementService
         if (!$adminMode && $service->getUser()->getId() !== $account->getUser()->getId()) {
             $this->showPopupOrMessage($chatId, $callbackId, 'دسترسی غیرمجاز.', 'unauthorized_service_refresh_user');
 
+            return;
+        }
+
+        // PM3b-3b: nothing that needs the panel while it is closed (vpn module or its driver disabled).
+        if ($this->refusedAsClosed($service, $chatId, $callbackId, 'service_refresh_closed')) {
             return;
         }
 
@@ -1523,6 +1547,26 @@ class ServiceManagementService
         return true;
     }
 
+    /**
+     * PM3b-3b: the one answer to an action that needs the panel while it is closed (VpnProductModule::runCustomerAction()
+     * and the bot's own handlers).
+     */
+    public function answerPanelUnavailable(string $chatId, ?string $callbackId, string $logKey): void
+    {
+        $this->showPopupOrMessage($chatId, $callbackId, self::PANEL_UNAVAILABLE, $logKey);
+    }
+
+    /** PM3b-3b: refused with answerPanelUnavailable() when the service's panel is closed. */
+    private function refusedAsClosed(VpnService $service, string $chatId, ?string $callbackId, string $logKey): bool
+    {
+        if (null === $this->remoteAccessGate->closedForService($service)) {
+            return false;
+        }
+        $this->answerPanelUnavailable($chatId, $callbackId, $logKey);
+
+        return true;
+    }
+
     /** What the customer sees of the service, from its product module (PM1d). */
     private function customerView(VpnService $service): VpnCustomerView
     {
@@ -1605,6 +1649,10 @@ class ServiceManagementService
                 $actions->has(CustomerActions::ADD_TRAFFIC),
                 $actions->pageUrl,
                 $actions->has(CustomerActions::RESET_LINKS),
+                $actions->has(CustomerActions::SEND_LINK),
+                $actions->has(CustomerActions::SEND_QR),
+                $actions->has(CustomerActions::RESEND_CONFIG),
+                $actions->has(CustomerActions::REFRESH),
             )
         );
 

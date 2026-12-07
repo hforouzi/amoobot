@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MiniApp\Navigation;
 
 use App\MiniApp\Reseller\MiniAppResellerAccess;
+use App\Module\Application\RemoteAccessGate;
 use App\MiniApp\Security\MiniAppUser;
 use App\Security\AdminAccessPolicy;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
@@ -27,7 +28,18 @@ final class MiniAppSections
         private readonly AdminAccessPolicy $accessPolicy,
         // Null (a test's own registry): nobody is a reseller.
         private readonly ?MiniAppResellerAccess $resellers = null,
+        // Null (a test's own registry): every module counts as enabled.
+        private readonly ?RemoteAccessGate $gate = null,
     ) {
+    }
+
+    /** PM3b-3b: the section belongs to a product module that is disabled now (hidden, its routes answer 404). */
+    public function isSwitchedOff(string $key): bool
+    {
+        $module = $this->get($key)?->module;
+
+        // Only the vpn module has sections; any other module fails closed.
+        return null !== $module && null !== $this->gate && !(RemoteAccessGate::MODULE === $module && $this->gate->moduleEnabled());
     }
 
     /**
@@ -50,6 +62,9 @@ final class MiniAppSections
             return false;
         }
         if (null !== $section->parent && !$this->isAllowed($section->parent, $user)) {
+            return false;
+        }
+        if ($this->isSwitchedOff($key)) {
             return false;
         }
 

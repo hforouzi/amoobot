@@ -6,6 +6,7 @@ namespace App\MiniApp\UI;
 
 use App\MiniApp\Security\MiniAppUser;
 use App\Module\Application\ProductModuleResolver;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Domain\CustomerActionInput;
 use App\Module\Domain\CustomerActions;
 use App\Provisioning\Application\CustomerServiceFinder;
@@ -33,10 +34,11 @@ final class MiniAppServiceActionController extends AbstractController
         private readonly CustomerServiceFinder $customerServices,
         private readonly ProductModuleResolver $productModules,
         private readonly TranslatorInterface $translator,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
-    #[Route('/app/api/services/{id}/{action}', name: 'miniapp_service_action', requirements: ['id' => '\d+', 'action' => 'send-link|send-qr|resend-config|refresh'], defaults: ['_miniapp_section' => 'services'], methods: ['POST'])]
+    #[Route('/app/api/services/{id}/{action}', name: 'miniapp_service_action', requirements: ['id' => '\d+', 'action' => 'send-link|send-qr|resend-config|refresh'], defaults: ['_miniapp_section' => 'services', '_module' => 'vpn'], methods: ['POST'])]
     public function __invoke(Request $request, #[CurrentUser] MiniAppUser $user, int $id, string $action): JsonResponse
     {
         $service = $this->customerServices->ownedBy($user->customer(), $id);
@@ -48,6 +50,11 @@ final class MiniAppServiceActionController extends AbstractController
         $chatId = $user->telegramUserId();
         $module = $this->productModules->forService($service);
         $input = new CustomerActionInput($user->account, $chatId, '');
+        // PM3b-3b: a service on a closed panel (driver switched off; the vpn module off already 404s by its route): the
+        // existing "could not reach the panel, try again a little later" answer, nothing sent, no panel call.
+        if (null !== $this->gate->closedForService($service)) {
+            return $this->answer('action.refresh_failed', $locale, Response::HTTP_CONFLICT);
+        }
 
         switch ($action) {
             case 'send-link':

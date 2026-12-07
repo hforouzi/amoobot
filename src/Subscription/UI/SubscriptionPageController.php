@@ -6,6 +6,7 @@ namespace App\Subscription\UI;
 
 use App\Entity\VpnService;
 use App\Module\Application\ProductModuleResolver;
+use App\Module\Application\RemoteAccessGate;
 use App\Subscription\Domain\BridgeAutoOpen;
 use App\Subscription\Domain\ClientPlatform;
 use Doctrine\ORM\EntityManagerInterface;
@@ -36,6 +37,7 @@ final class SubscriptionPageController extends AbstractController
         #[Autowire(service: 'limiter.subscription_page')]
         private readonly RateLimiterFactory $limiter,
         private readonly LocaleSwitcher $localeSwitcher,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -55,7 +57,9 @@ final class SubscriptionPageController extends AbstractController
             return $response;
         }
 
-        $service = $this->entityManager->getRepository(VpnService::class)->findOneBy(['publicToken' => $token]);
+        // PM3b-3b: the page is the vpn module's: none while it is off. With only a driver disabled it is built from the
+        // stored data (no panel call, VpnCustomerView).
+        $service = $this->gate->moduleEnabled() ? $this->entityManager->getRepository(VpnService::class)->findOneBy(['publicToken' => $token]) : null;
         $platform = ClientPlatform::tryFrom((string) $request->query->get('platform')) ?? ClientPlatform::fromUserAgent($request->headers->get('User-Agent'));
         $view = $service instanceof VpnService ? $this->productModules->forService($service)->customerView($service)->page($platform) : null;
         if (null === $view) {
@@ -87,7 +91,7 @@ final class SubscriptionPageController extends AbstractController
             return $this->page('subscription/not_found.html.twig', [], Response::HTTP_TOO_MANY_REQUESTS);
         }
 
-        $service = $this->entityManager->getRepository(VpnService::class)->findOneBy(['publicToken' => $token]);
+        $service = $this->gate->moduleEnabled() ? $this->entityManager->getRepository(VpnService::class)->findOneBy(['publicToken' => $token]) : null;
         $platform = ClientPlatform::fromUserAgent($request->headers->get('User-Agent'));
         $view = $service instanceof VpnService ? $this->productModules->forService($service)->customerView($service)->page($platform) : null;
         $app = null;
