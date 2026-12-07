@@ -7,6 +7,7 @@ namespace App\Provisioning\Application;
 use App\Entity\Payment;
 use App\Entity\VpnPanel;
 use App\Entity\VpnService;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Payment\Domain\PaymentStatus;
 use App\Provisioning\Domain\BatchUsageDriverInterface;
@@ -27,6 +28,7 @@ final class ServiceUsageSyncService
         private readonly VpnPanelDriverRegistry $driverRegistry,
         private readonly ServiceExpiryChecker $serviceExpiryChecker,
         private readonly UnknownProductTypeGuard $unknownTypes,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -142,11 +144,17 @@ final class ServiceUsageSyncService
         $updated = 0;
         $failed = 0;
         $skipped = 0;
+        $driverUnavailable = 0;
         // PM2a: a service of a type without a module is left alone (fail closed), before the batch read of its panel.
         $services = [];
         foreach ($loaded as $service) {
             if ($this->unknownTypes->skips($service)) {
                 ++$skipped;
+                continue;
+            }
+            // PM3b-2b (design 4.6): its module or driver is disabled: no panel read, no write, not a failure.
+            if (null !== $this->gate->closedForService($service)) {
+                ++$driverUnavailable;
                 continue;
             }
             $services[] = $service;
@@ -173,7 +181,7 @@ final class ServiceUsageSyncService
             $this->entityManager->flush();
         }
 
-        return new SyncSummary($checked, $updated, $failed, $skipped);
+        return new SyncSummary($checked, $updated, $failed, $skipped, $driverUnavailable);
     }
 
     /**

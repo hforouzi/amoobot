@@ -13,6 +13,8 @@ final class NotificationSummary
         public readonly int $failed,
         // Not sent because the bot cannot reach the recipient (blocked, chat not found...): recorded, never retried, not a failure.
         public readonly int $undeliverable = 0,
+        // PM3b-2b: services left alone (no message) because their panel's module or driver is disabled.
+        public readonly int $driverUnavailable = 0,
     ) {
     }
 
@@ -24,6 +26,8 @@ final class NotificationSummary
             skipped: $this->skipped + $other->skipped,
             failed: $this->failed + $other->failed,
             undeliverable: $this->undeliverable + $other->undeliverable,
+            // The three notification tasks look at the same services: the largest count, not their sum.
+            driverUnavailable: max($this->driverUnavailable, $other->driverUnavailable),
         );
     }
 }

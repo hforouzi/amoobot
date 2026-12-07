@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Module\Application;
 
 use App\Entity\VpnPanel;
+use App\Entity\VpnService;
 
 /**
  * PM3b-2a (design 4.6): no remote call of any kind to a panel while the vpn module or the panel's driver is disabled.
@@ -55,6 +56,31 @@ final class RemoteAccessGate
         }
         foreach (self::driverCodes($panel) as $code) {
             if (!$this->state->isDriverEnabled(self::MODULE, $code)) {
+                return 'driver_disabled';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * PM3b-2b: why the jobs must leave this service alone ('module_disabled' or 'driver_disabled'), or null. A service
+     * without a panel has no driver to ask: only the module decides. A panel whose type no driver serves at all is not
+     * "disabled": the jobs handle it as before (their usual "no driver" failure).
+     *
+     * @phpstan-impure
+     */
+    public function closedForService(VpnService $service): ?string
+    {
+        if (!$this->state->isEnabled(self::MODULE)) {
+            return 'module_disabled';
+        }
+        $panel = $service->getPanel();
+        if (null === $panel) {
+            return null;
+        }
+        foreach (self::driverCodes($panel) as $code) {
+            if ($this->state->isDriverKnown(self::MODULE, $code) && !$this->state->isDriverEnabled(self::MODULE, $code)) {
                 return 'driver_disabled';
             }
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Provisioning\Application;
 
 use App\Entity\VpnService;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Provisioning\Domain\VpnServiceStatus;
 use App\Shared\Infrastructure\SafeErrorLog;
@@ -15,6 +16,7 @@ final class ServiceExpiryChecker
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly UnknownProductTypeGuard $unknownTypes,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -71,11 +73,17 @@ final class ServiceExpiryChecker
         $updated = 0;
         $failed = 0;
         $skipped = 0;
+        $driverUnavailable = 0;
 
         foreach ($services as $service) {
             // PM2a: a service of a type without a module is left alone (fail closed).
             if ($this->unknownTypes->skips($service)) {
                 ++$skipped;
+                continue;
+            }
+            // PM3b-2b (design 4.6): its module or driver is disabled: not expired, not even stamped as checked.
+            if (null !== $this->gate->closedForService($service)) {
+                ++$driverUnavailable;
                 continue;
             }
             ++$checked;
@@ -99,7 +107,7 @@ final class ServiceExpiryChecker
             $this->entityManager->flush();
         }
 
-        return new ExpirySummary($checked, $updated, $failed, $skipped);
+        return new ExpirySummary($checked, $updated, $failed, $skipped, $driverUnavailable);
     }
 
     private function log(string $message): void

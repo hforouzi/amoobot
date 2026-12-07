@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Reseller\Application;
 
 use App\Entity\ServiceClaim;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Reseller\Domain\ClaimStatus;
 use Doctrine\ORM\EntityManagerInterface;
@@ -25,6 +26,10 @@ use Psr\Clock\ClockInterface;
  *
  * PM2a: a link whose service has a product type without a module is left alone by both (fail closed,
  * UnknownProductTypeGuard): not expired, no panel update; counted as skipped by retryPanelSync().
+ *
+ * PM3b-2b (design 4.6): retryPanelSync() leaves a link whose service's panel module or driver is disabled exactly as
+ * it is (no panel call, no attempt counted, its back-off unchanged; driver_unavailable). expire() is not gated: it
+ * only closes links already past their time, which a claim refuses anyway; no panel, no service row.
  */
 class ClaimMaintenance
 {
@@ -33,6 +38,7 @@ class ClaimMaintenance
         private readonly ClaimPanelSync $panelSync,
         private readonly ClockInterface $clock,
         private readonly UnknownProductTypeGuard $unknownTypes,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -67,7 +73,8 @@ class ClaimMaintenance
     }
 
     /**
-     * @return array{tried: int, synced: int, skipped: int, not_applicable: int, failed: int}
+     * @return array{tried: int, synced: int, skipped: int, not_applicable: int, failed: int, driver_unavailable?: int}
+     *                                                                                          driver_unavailable only when above 0
      */
     public function retryPanelSync(int $limit, bool $dryRun = false): array
     {
@@ -89,6 +96,10 @@ class ClaimMaintenance
         foreach ($due as $claim) {
             if ($this->unknownTypes->skips($claim->getService())) {
                 ++$summary['skipped'];
+                continue;
+            }
+            if (null !== $this->gate->closedForService($claim->getService())) {
+                $summary['driver_unavailable'] = ($summary['driver_unavailable'] ?? 0) + 1;
                 continue;
             }
             match ($this->panelSync->sync($claim)) {

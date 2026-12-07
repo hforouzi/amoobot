@@ -6,6 +6,7 @@ namespace App\Tests\Module;
 
 use App\Entity\Plugin;
 use App\Entity\VpnPanel;
+use App\Entity\VpnService;
 use App\Module\Application\DriverDisabledException;
 use App\Module\Application\ModuleAllowList;
 use App\Module\Application\ModuleState;
@@ -86,6 +87,42 @@ final class RemoteAccessGateTest extends TestCase
             self::assertSame(77, $e->panelId);
             self::assertSame(DriverDisabledException::MESSAGE, $e->getMessage());
         }
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string|null, bool, string|null}>
+     */
+    public static function serviceStates(): iterable
+    {
+        yield 'everything enabled' => [[], 'sanaei_3xui', true, null];
+        yield 'module disabled' => [['vpn' => Plugin::STATUS_DISABLED], 'sanaei_3xui', true, 'module_disabled'];
+        yield 'module disabled, no panel' => [['vpn' => Plugin::STATUS_DISABLED], null, true, 'module_disabled'];
+        yield 'no panel, module enabled' => [['sanaei_3xui' => Plugin::STATUS_DISABLED], null, true, null];
+        yield 'driver disabled' => [['sanaei_3xui' => Plugin::STATUS_DISABLED], 'sanaei_3xui', true, 'driver_disabled'];
+        yield 'legacy driver disabled, legacy panel' => [['sanaei_3xui_legacy' => Plugin::STATUS_DISABLED], 'sanaei_3xui', false, 'driver_disabled'];
+        yield 'legacy driver disabled, modern panel' => [['sanaei_3xui_legacy' => Plugin::STATUS_DISABLED], 'sanaei_3xui', true, null];
+        yield 'package driver disabled' => [['package_driver' => Plugin::STATUS_DISABLED], 'package_driver', true, 'driver_disabled'];
+        // A type no driver serves is missing, not disabled: the jobs keep their "no driver" failure for it.
+        yield 'a type without a driver' => [[], 'no_such_driver', true, null];
+    }
+
+    /**
+     * PM3b-2b: the jobs ask per service.
+     *
+     * @param array<string, string> $statuses
+     */
+    #[DataProvider('serviceStates')]
+    public function testClosedForService(array $statuses, ?string $type, bool $modern, ?string $reason): void
+    {
+        foreach ($statuses as $code => $status) {
+            $this->row($code, $status);
+        }
+        $service = new VpnService();
+        if (null !== $type) {
+            $service->setPanel($this->panel($type, $modern));
+        }
+
+        self::assertSame($reason, $this->gate()->closedForService($service));
     }
 
     public function testTheRefusalIsAPanelFailureThatDoesNotCountAgainstThePanel(): void

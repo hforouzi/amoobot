@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Provisioning\Application;
 
 use App\Entity\VpnService;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Provisioning\Domain\VpnServiceStatus;
 use App\Provisioning\Infrastructure\VpnPanelDriverRegistry;
@@ -18,6 +19,7 @@ final class ServiceAutoSuspendService
         private readonly VpnPanelDriverRegistry $driverRegistry,
         private readonly LoggerInterface $logger,
         private readonly UnknownProductTypeGuard $unknownTypes,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -41,11 +43,17 @@ final class ServiceAutoSuspendService
         $suspended = 0;
         $failed = 0;
         $skipped = 0;
+        $driverUnavailable = 0;
 
         foreach ($services as $service) {
             // PM2a: a service of a type without a module is left alone (fail closed).
             if ($this->unknownTypes->skips($service)) {
                 ++$skipped;
+                continue;
+            }
+            // PM3b-2b (design 4.6): its module or driver is disabled: not suspended, no panel call, not a failure.
+            if (null !== $this->gate->closedForService($service)) {
+                ++$driverUnavailable;
                 continue;
             }
             ++$checked;
@@ -80,7 +88,7 @@ final class ServiceAutoSuspendService
             $this->entityManager->flush();
         }
 
-        return new AutoSuspendSummary($checked, $suspended, $failed, $skipped);
+        return new AutoSuspendSummary($checked, $suspended, $failed, $skipped, $driverUnavailable);
     }
 
     public function suspendTrafficExhaustedServices(int $limit = 100, bool $dryRun = false): AutoSuspendSummary
@@ -103,12 +111,18 @@ final class ServiceAutoSuspendService
         $suspended = 0;
         $failed = 0;
         $skipped = 0;
+        $driverUnavailable = 0;
         $now = new \DateTimeImmutable();
 
         foreach ($services as $service) {
             // PM2a: a service of a type without a module is left alone (fail closed).
             if ($this->unknownTypes->skips($service)) {
                 ++$skipped;
+                continue;
+            }
+            // PM3b-2b (design 4.6): its module or driver is disabled: not suspended, no panel call, not a failure.
+            if (null !== $this->gate->closedForService($service)) {
+                ++$driverUnavailable;
                 continue;
             }
             ++$checked;
@@ -142,7 +156,7 @@ final class ServiceAutoSuspendService
             $this->entityManager->flush();
         }
 
-        return new AutoSuspendSummary($checked, $suspended, $failed, $skipped);
+        return new AutoSuspendSummary($checked, $suspended, $failed, $skipped, $driverUnavailable);
     }
 
     private function sanitize(string $message): string
