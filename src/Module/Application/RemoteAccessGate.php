@@ -26,6 +26,16 @@ final class RemoteAccessGate
     }
 
     /**
+     * PM3b-3b: whether the vpn module is on (its customer entries, routes and pages exist).
+     *
+     * @phpstan-impure
+     */
+    public function moduleEnabled(): bool
+    {
+        return $this->state->isEnabled(self::MODULE);
+    }
+
+    /**
      * @phpstan-impure the plugin rows may change between two calls (another request, ModuleState::reset())
      */
     public function isOpen(VpnPanel $panel): bool

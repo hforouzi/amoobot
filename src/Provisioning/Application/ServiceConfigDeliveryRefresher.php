@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Provisioning\Application;
 
 use App\Entity\VpnService;
+use App\Module\Application\RemoteAccessGate;
 use App\Shared\Infrastructure\SafeErrorLog;
 
 final class ServiceConfigDeliveryRefresher
 {
     public function __construct(
         private readonly VpnServiceConfigRefreshService $configRefreshService,
+        // Null: a caller of its own (a unit test) without the module state; every panel open.
+        private readonly ?RemoteAccessGate $gate = null,
     ) {
     }
 
@@ -21,6 +24,14 @@ final class ServiceConfigDeliveryRefresher
             $sourceFlow,
             $service->getId() ?? 0
         ));
+
+        // PM3b-3b: a closed panel (vpn module or its driver disabled) is not asked; the stored configs are used.
+        $closed = $this->gate?->closedForService($service);
+        if (null !== $closed) {
+            $this->log(sprintf('config_delivery_online_refresh_skipped source_flow="%s" service_id=%d reason="%s"', $sourceFlow, $service->getId() ?? 0, $closed));
+
+            return ServiceConfigRefreshOutcome::skipped($closed);
+        }
 
         if (!$this->configRefreshService->isSanaeiLegacyService($service)) {
             $this->log(sprintf(

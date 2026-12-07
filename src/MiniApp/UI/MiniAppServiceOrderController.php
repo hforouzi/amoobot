@@ -38,11 +38,12 @@ final class MiniAppServiceOrderController extends AbstractController
     ) {
     }
 
-    #[Route('/app/view/services/{id}/renew', name: 'miniapp_service_renew', requirements: ['id' => '\d+'], defaults: ['_miniapp_section' => 'services'], methods: ['GET'])]
+    #[Route('/app/view/services/{id}/renew', name: 'miniapp_service_renew', requirements: ['id' => '\d+'], defaults: ['_miniapp_section' => 'services', '_module' => 'vpn'], methods: ['GET'])]
     public function renew(Request $request, #[CurrentUser] MiniAppUser $user, int $id): Response
     {
         $service = $this->customerServices->ownedBy($user->customer(), $id) ?? throw new NotFoundHttpException();
-        $renewal = $this->serviceOrderCheckout->renewalQuote($service);
+        // PM3b-3b: no renewal for a service on a closed panel (the page's existing "cannot be renewed" state).
+        $renewal = $this->serviceOrderCheckout->acceptsOrders($service) ? $this->serviceOrderCheckout->renewalQuote($service) : null;
         try {
             $quote = null !== $renewal ? $this->checkout->quoteRenewal($user->customer(), $id, null) : null;
         } catch (CheckoutFailure) {
@@ -59,7 +60,7 @@ final class MiniAppServiceOrderController extends AbstractController
         ]);
     }
 
-    #[Route('/app/view/services/{id}/add-traffic', name: 'miniapp_service_add_traffic', requirements: ['id' => '\d+'], defaults: ['_miniapp_section' => 'services'], methods: ['GET'])]
+    #[Route('/app/view/services/{id}/add-traffic', name: 'miniapp_service_add_traffic', requirements: ['id' => '\d+'], defaults: ['_miniapp_section' => 'services', '_module' => 'vpn'], methods: ['GET'])]
     public function addTraffic(Request $request, #[CurrentUser] MiniAppUser $user, int $id): Response
     {
         $service = $this->customerServices->ownedBy($user->customer(), $id) ?? throw new NotFoundHttpException();

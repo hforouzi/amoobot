@@ -10,6 +10,7 @@ use App\Entity\VpnService;
 use App\MiniApp\Guide\MiniAppGuide;
 use App\MiniApp\Security\MiniAppUser;
 use App\Module\Application\ProductModuleResolver;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Domain\CustomerActions;
 use App\Provisioning\Application\CustomerServiceFinder;
 use App\Subscription\Application\AppDownloadCatalog;
@@ -47,6 +48,7 @@ final class MiniAppCustomerController extends AbstractController
         private readonly WalletService $wallets,
         private readonly MiniAppGuide $guide,
         private readonly SupportLinkSettings $supportLink,
+        private readonly RemoteAccessGate $gate,
         private readonly string $serviceNotifyTrafficThresholds = '80',
     ) {
     }
@@ -70,6 +72,8 @@ final class MiniAppCustomerController extends AbstractController
             'walletEnabled' => $walletEnabled,
             'walletBalance' => $wallet?->getBalance() ?? 0,
             'walletFrozen' => $wallet?->isFrozen() ?? false,
+            // PM3b-3b: the shop and the client apps are the vpn module's.
+            'vpnEnabled' => $this->gate->moduleEnabled(),
         ]);
     }
 
@@ -101,6 +105,12 @@ final class MiniAppCustomerController extends AbstractController
             'pageUrl' => $actions->pageUrl,
             'canRenew' => $actions->has(CustomerActions::RENEW),
             'canAddTraffic' => $actions->has(CustomerActions::ADD_TRAFFIC),
+            // PM3b-3b: none of these for a service on a closed panel; no page while the vpn module is off.
+            'canSendLink' => $actions->has(CustomerActions::SEND_LINK),
+            'canSendQr' => $actions->has(CustomerActions::SEND_QR),
+            'canResendConfig' => $actions->has(CustomerActions::RESEND_CONFIG),
+            'canRefresh' => $actions->has(CustomerActions::REFRESH),
+            'vpnEnabled' => $this->gate->moduleEnabled(),
         ]);
     }
 
@@ -110,7 +120,7 @@ final class MiniAppCustomerController extends AbstractController
      * the customer's own subscription link,
      * QR code and configs. The only /app response that does; one-tap imports go through the https bridge.
      */
-    #[Route('/app/view/services/{id}/subscription', name: 'miniapp_subscription', requirements: ['id' => '\d+'], defaults: ['_miniapp_section' => 'services'], methods: ['GET'])]
+    #[Route('/app/view/services/{id}/subscription', name: 'miniapp_subscription', requirements: ['id' => '\d+'], defaults: ['_miniapp_section' => 'services', '_module' => 'vpn'], methods: ['GET'])]
     public function subscription(Request $request, #[CurrentUser] MiniAppUser $user, int $id): Response
     {
         $service = $this->customerServices->ownedBy($user->customer(), $id);

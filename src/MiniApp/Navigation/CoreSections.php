@@ -16,10 +16,11 @@ final class CoreSections implements MiniAppSectionProvider
     public function sections(): iterable
     {
         yield new MiniAppSection('home', 'nav.home', '🏠', 10, route: 'miniapp_home');
-        yield new MiniAppSection('shop', 'nav.shop', '🛒', 15, route: 'miniapp_shop');
+        // The shop (VPN plans and trials) and the client apps are the vpn module's (PM3b-3b).
+        yield new MiniAppSection('shop', 'nav.shop', '🛒', 15, route: 'miniapp_shop', module: 'vpn');
         yield new MiniAppSection('services', 'nav.services_tab', '📦', 20, route: 'miniapp_services');
         yield new MiniAppSection('orders', 'nav.orders', '🧾', 25, parent: 'services', route: 'miniapp_orders');
-        yield new MiniAppSection('apps', 'nav.apps', '📲', 30, route: 'miniapp_apps');
+        yield new MiniAppSection('apps', 'nav.apps', '📲', 30, route: 'miniapp_apps', module: 'vpn');
         yield new MiniAppSection('help', 'nav.help', '💬', 40, route: 'miniapp_help');
 
         yield new MiniAppSection('admin', 'nav.admin', '🛠', 90, MiniAppAudience::ADMIN, route: 'miniapp_admin');
