@@ -7,6 +7,7 @@ namespace App\Provisioning\Application;
 use App\Entity\Payment;
 use App\Entity\VpnPanel;
 use App\Entity\VpnService;
+use App\Module\Application\ClosedPanelFilter;
 use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Payment\Domain\PaymentStatus;
@@ -29,6 +30,7 @@ final class ServiceUsageSyncService
         private readonly ServiceExpiryChecker $serviceExpiryChecker,
         private readonly UnknownProductTypeGuard $unknownTypes,
         private readonly RemoteAccessGate $gate,
+        private readonly ClosedPanelFilter $closedPanels,
     ) {
     }
 
@@ -137,14 +139,15 @@ final class ServiceUsageSyncService
             $queryBuilder->setMaxResults($limit);
         }
 
+        $closed = $this->closedPanels->closedPanelIds();
+        $driverUnavailable = $this->closedPanels->countClosed($queryBuilder, 'service', 'service.panel', $closed);
         /** @var VpnService[] $loaded */
-        $loaded = $queryBuilder->getQuery()->getResult();
+        $loaded = $this->closedPanels->restrict($queryBuilder, 'service.panel', $closed) ? $queryBuilder->getQuery()->getResult() : [];
 
         $checked = 0;
         $updated = 0;
         $failed = 0;
         $skipped = 0;
-        $driverUnavailable = 0;
         // PM2a: a service of a type without a module is left alone (fail closed), before the batch read of its panel.
         $services = [];
         foreach ($loaded as $service) {

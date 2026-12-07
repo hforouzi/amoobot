@@ -89,6 +89,35 @@ final class RemoteAccessGate
     }
 
     /**
+     * PM3b-2b (no starvation): the ids of the panels whose services the jobs must leave alone, for their queries to
+     * exclude before their LIMIT. Same rules as closedForService(): legacy 3x-ui also asks the legacy driver, a type no
+     * driver serves is not closed. null: the vpn module is disabled, every service is closed (load nothing).
+     *
+     * @param iterable<VpnPanel> $panels every panel (the panels table)
+     *
+     * @return list<int>|null
+     *
+     * @phpstan-impure
+     */
+    public function closedPanelIds(iterable $panels): ?array
+    {
+        if (!$this->state->isEnabled(self::MODULE)) {
+            return null;
+        }
+        $ids = [];
+        foreach ($panels as $panel) {
+            foreach (self::driverCodes($panel) as $code) {
+                if ($this->state->isDriverKnown(self::MODULE, $code) && !$this->state->isDriverEnabled(self::MODULE, $code)) {
+                    $ids[] = (int) $panel->getId();
+                    break;
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
      * @return list<string>
      */
     public static function driverCodes(VpnPanel $panel): array

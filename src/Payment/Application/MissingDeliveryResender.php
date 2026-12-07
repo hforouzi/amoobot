@@ -6,6 +6,7 @@ namespace App\Payment\Application;
 
 use App\Entity\Payment;
 use App\Entity\VpnService;
+use App\Module\Application\ClosedPanelFilter;
 use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Payment\Domain\PaymentStatus;
@@ -30,6 +31,7 @@ final class MissingDeliveryResender
         private readonly TransactionRollback $transactionRollback,
         private readonly UnknownProductTypeGuard $unknownTypes,
         private readonly RemoteAccessGate $gate,
+        private readonly ClosedPanelFilter $closedPanels,
     ) {
     }
 
@@ -39,7 +41,13 @@ final class MissingDeliveryResender
     public function run(int $limit, bool $dryRun = false): array
     {
         $summary = ['due' => 0, 'resent' => 0, 'abandoned' => 0];
-        foreach ($this->deliveryLog->due($limit) as $row) {
+        // PM3b-2b (no starvation): the deliveries of services on closed panels are left out before the LIMIT.
+        $closed = $this->closedPanels->closedPanelIds();
+        $onClosed = $this->deliveryLog->dueOnClosedPanels($closed);
+        if ($onClosed > 0) {
+            $summary['driver_unavailable'] = $onClosed;
+        }
+        foreach ($this->deliveryLog->due($limit, $closed) as $row) {
             ++$summary['due'];
             // An open, empty entity manager for every delivery (review R3): a flush that failed for the previous one
             // (e.g. its bot message log) closed it.

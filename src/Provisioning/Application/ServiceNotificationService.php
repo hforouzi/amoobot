@@ -10,6 +10,7 @@ use App\Bot\Infrastructure\TelegramApiRejected;
 use App\Entity\ServiceNotificationLog;
 use App\Entity\TelegramAccount;
 use App\Entity\VpnService;
+use App\Module\Application\ClosedPanelFilter;
 use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Provisioning\Domain\VpnServiceStatus;
@@ -32,6 +33,7 @@ final class ServiceNotificationService
         private readonly SettingValueProvider $settingValueProvider,
         private readonly UnknownProductTypeGuard $unknownTypes,
         private readonly RemoteAccessGate $gate,
+        private readonly ClosedPanelFilter $closedPanels,
         private readonly string $serviceNotifyExpiryDays = '3,1',
         private readonly string $serviceNotifyTrafficThresholds = '50,80,95,100',
     ) {
@@ -335,10 +337,11 @@ final class ServiceNotificationService
             $query->setMaxResults($limit);
         }
 
+        $closed = $this->closedPanels->closedPanelIds();
+        $this->driverUnavailable = $this->closedPanels->countClosed($query, 'service', 'service.panel', $closed);
         /** @var list<VpnService> $services */
-        $services = $query->getQuery()->getResult();
+        $services = $this->closedPanels->restrict($query, 'service.panel', $closed) ? $query->getQuery()->getResult() : [];
 
-        $this->driverUnavailable = 0;
         $kept = [];
         foreach ($services as $service) {
             if ($this->unknownTypes->skips($service)) {

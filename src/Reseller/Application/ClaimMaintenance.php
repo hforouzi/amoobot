@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Reseller\Application;
 
 use App\Entity\ServiceClaim;
+use App\Module\Application\ClosedPanelFilter;
 use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Reseller\Domain\ClaimStatus;
@@ -39,6 +40,7 @@ class ClaimMaintenance
         private readonly ClockInterface $clock,
         private readonly UnknownProductTypeGuard $unknownTypes,
         private readonly RemoteAccessGate $gate,
+        private readonly ClosedPanelFilter $closedPanels,
     ) {
     }
 
@@ -78,8 +80,8 @@ class ClaimMaintenance
      */
     public function retryPanelSync(int $limit, bool $dryRun = false): array
     {
-        /** @var list<ServiceClaim> $due */
-        $due = $this->entityManager->getRepository(ServiceClaim::class)->createQueryBuilder('c')
+        $queryBuilder = $this->entityManager->getRepository(ServiceClaim::class)->createQueryBuilder('c')
+            ->join('c.service', 'claimedService')
             ->where('c.status = :claimed')
             ->andWhere('c.panelSyncStatus = :pending')
             ->andWhere('c.panelSyncNextAt IS NULL OR c.panelSyncNextAt <= :now')
@@ -87,9 +89,16 @@ class ClaimMaintenance
             ->setParameter('pending', ServiceClaim::SYNC_PENDING)
             ->setParameter('now', $this->clock->now())
             ->orderBy('c.id', 'ASC')
-            ->setMaxResults(max(1, $limit))
-            ->getQuery()->getResult();
+            ->setMaxResults(max(1, $limit));
+        // PM3b-2b (no starvation): links of services on closed panels are left out by the query, before its LIMIT.
+        $closed = $this->closedPanels->closedPanelIds();
+        $driverUnavailable = $this->closedPanels->countClosed($queryBuilder, 'c', 'claimedService.panel', $closed);
+        /** @var list<ServiceClaim> $due */
+        $due = $this->closedPanels->restrict($queryBuilder, 'claimedService.panel', $closed) ? $queryBuilder->getQuery()->getResult() : [];
         $summary = ['tried' => count($due), 'synced' => 0, 'skipped' => 0, 'not_applicable' => 0, 'failed' => 0];
+        if ($driverUnavailable > 0) {
+            $summary['driver_unavailable'] = $driverUnavailable;
+        }
         if ($dryRun) {
             return $summary;
         }

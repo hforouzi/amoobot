@@ -125,6 +125,26 @@ final class RemoteAccessGateTest extends TestCase
         self::assertSame($reason, $this->gate()->closedForService($service));
     }
 
+    public function testClosedPanelIdsFollowTheJobRules(): void
+    {
+        $panels = [
+            $this->panel('sanaei_3xui', true, 1),
+            $this->panel('sanaei_3xui', false, 2),
+            $this->panel('dummy', true, 3),
+            $this->panel('no_such_driver', true, 4),
+        ];
+        self::assertSame([], $this->gate()->closedPanelIds($panels), 'everything enabled');
+
+        $this->row('sanaei_3xui_legacy', Plugin::STATUS_DISABLED);
+        self::assertSame([2], $this->gate()->closedPanelIds($panels), 'the legacy driver closes the legacy panel only; a type without a driver is not closed');
+
+        $this->row('sanaei_3xui', Plugin::STATUS_DISABLED);
+        self::assertSame([1, 2], $this->gate()->closedPanelIds($panels));
+
+        $this->row('vpn', Plugin::STATUS_DISABLED);
+        self::assertNull($this->gate()->closedPanelIds($panels), 'module disabled: every service is closed');
+    }
+
     public function testTheRefusalIsAPanelFailureThatDoesNotCountAgainstThePanel(): void
     {
         $e = new DriverDisabledException(1);
@@ -194,11 +214,11 @@ final class RemoteAccessGateTest extends TestCase
             ->setSource('package_driver' === $code ? Plugin::SOURCE_PACKAGE : Plugin::SOURCE_CORE);
     }
 
-    private function panel(string $type, bool $modern = true): VpnPanel
+    private function panel(string $type, bool $modern = true, int $id = 77): VpnPanel
     {
         $panel = (new VpnPanel())->setType($type)->setTitle('gate')
             ->setIntegrationMode($modern ? SanaeiIntegrationMode::MODERN : SanaeiIntegrationMode::LEGACY);
-        (new \ReflectionProperty($panel, 'id'))->setValue($panel, 77);
+        (new \ReflectionProperty($panel, 'id'))->setValue($panel, $id);
 
         return $panel;
     }

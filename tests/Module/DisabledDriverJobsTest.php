@@ -197,6 +197,78 @@ final class DisabledDriverJobsTest extends IntegrationTestCase
     }
 
     /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function batches(): iterable
+    {
+        yield 'sync' => ['sync', 'sync_usage'];
+        yield 'expiry' => ['expiry', 'check_expiry'];
+        yield 'suspend (expired)' => ['suspend', 'auto_suspend_expired'];
+        yield 'suspend (traffic)' => ['suspend', 'auto_suspend_traffic_exhausted'];
+        yield 'notifications' => ['notifications', 'send_notifications'];
+    }
+
+    /**
+     * No starvation: 3 services on the closed (fake 3x-ui) panel, newer than the 2 on an open panel (the test driver),
+     * so a batch of 2 ordered by id DESC would hold closed ones only. The query leaves them out before its LIMIT: the
+     * 2 open ones are handled in one run, and the 3 are counted.
+     */
+    #[DataProvider('batches')]
+    public function testABatchFullOfClosedServicesDoesNotStarveTheOpenOnes(string $only, string $task): void
+    {
+        if ('auto_suspend_expired' === $task) {
+            $this->setting('automation.auto_suspend_expired_enabled', '1');
+        }
+        if ('auto_suspend_traffic_exhausted' === $task) {
+            $this->setting('automation.auto_suspend_traffic_exhausted_enabled', '1');
+        }
+        $expiresAt = in_array($task, ['check_expiry', 'auto_suspend_expired'], true) ? new \DateTimeImmutable('-2 days') : null;
+        $usedGb = match ($task) {
+            'auto_suspend_traffic_exhausted' => 60,
+            'send_notifications' => 41,
+            default => 0,
+        };
+        $open = [];
+        foreach (['8940301', '8940302'] as $telegramId) {
+            $service = $this->createActiveService($this->createUser($telegramId), $this->createTestInbound())
+                ->setTrafficUsedGb($usedGb)->setTrafficUsedBytes($usedGb * 1073741824);
+            if (null !== $expiresAt) {
+                $service->setExpiresAt($expiresAt);
+            }
+            $this->em->flush();
+            $open[] = (int) $service->getId();
+        }
+        $closed = [];
+        foreach ([11, 12, 13] as $n) {
+            $closed[] = $this->activeService($n, expiresAt: $expiresAt?->format('Y-m-d H:i:s'), usedGb: $usedGb);
+        }
+        self::assertGreaterThan(max($open), min($closed), 'the closed ones come first in id DESC');
+        $closedBefore = array_map($this->serviceRow(...), $closed);
+        $this->switchTo(Plugin::STATUS_DISABLED, 'sanaei_3xui');
+        $this->fake->requests = [];
+        $this->mark = count($this->http->requests());
+
+        $tester = $this->runJob($only, 2);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(3, $this->summary($task)['driver_unavailable'] ?? null, 'the 3 left out are counted');
+        self::assertSame([], $this->requestLog(), 'nothing sent to the closed panel');
+        self::assertSame($closedBefore, array_map($this->serviceRow(...), $closed), 'the closed ones as they were');
+        foreach ($open as $id) {
+            $row = $this->serviceRow($id);
+            match ($task) {
+                'sync_usage' => self::assertNotNull($row['last_usage_synced_at'], 'open service synced'),
+                'check_expiry' => self::assertSame(VpnServiceStatus::EXPIRED, $row['status'], 'open service expired'),
+                'auto_suspend_expired', 'auto_suspend_traffic_exhausted' => self::assertSame(VpnServiceStatus::SUSPENDED, $row['status'], 'open service suspended'),
+                default => self::assertSame(1, $this->noticeRows($id), 'open service warned'),
+            };
+        }
+        if ('send_notifications' === $task) {
+            self::assertCount(2, $this->telegramSinceMark());
+        }
+    }
+
+    /**
      * Disables $code and takes the state the job must leave as it is: the service row, every notice row, and nothing
      * recorded yet on the panel or Telegram.
      *
@@ -263,13 +335,13 @@ final class DisabledDriverJobsTest extends IntegrationTestCase
         return (int) $this->em->getConnection()->fetchOne('SELECT id FROM vpn_service WHERE order_id = ?', [$order->getId()]);
     }
 
-    private function runJob(string $only): CommandTester
+    private function runJob(string $only, ?int $limit = null): CommandTester
     {
         $this->em->clear();
         self::getContainer()->get(ModuleState::class)->reset();
         $this->logger->records = [];
         $tester = new CommandTester((new Application(self::$kernel))->find('app:automation:run'));
-        $tester->execute(['--only' => $only]);
+        $tester->execute(['--only' => $only] + (null === $limit ? [] : ['--limit' => (string) $limit]));
         $this->em->clear();
 
         return $tester;

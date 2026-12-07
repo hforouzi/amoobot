@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Payment\Application;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Psr\Clock\ClockInterface;
@@ -136,20 +137,56 @@ final class PaymentDeliveryLog
     /**
      * Deliveries to send again: pending (never claimed, or not complete), or a send that died (stale "sending").
      *
+     * PM3b-2b (no starvation): the deliveries of services on $closedPanels are left out before the LIMIT (they stay
+     * due); null (the vpn module is disabled) leaves every one out.
+     *
+     * @param list<int>|null $closedPanels
+     *
      * @return list<array{service_id: int, order_id: int, payment_id: int}>
      */
-    public function due(int $limit): array
+    public function due(int $limit, ?array $closedPanels = []): array
     {
-        $rows = $this->connection->fetchAllAssociative(
-            'SELECT service_id, key_name, payload FROM service_notification_log WHERE type = ? OR (type = ? AND sent_at < ?) ORDER BY id LIMIT '.max(1, $limit),
-            [self::PENDING, self::SENDING, $this->staleBefore()],
-        );
+        if (null === $closedPanels) {
+            return [];
+        }
+        $sql = 'SELECT service_id, key_name, payload FROM service_notification_log WHERE (type = ? OR (type = ? AND sent_at < ?))';
+        $params = [self::PENDING, self::SENDING, $this->staleBefore()];
+        $types = [];
+        if ([] !== $closedPanels) {
+            $sql .= ' AND service_id NOT IN (SELECT id FROM vpn_service WHERE panel_id IN (?))';
+            $params[] = $closedPanels;
+            $types[3] = ArrayParameterType::INTEGER;
+        }
+        $rows = $this->connection->fetchAllAssociative($sql.' ORDER BY id LIMIT '.max(1, $limit), $params, $types);
 
         return array_map(static fn (array $row): array => [
             'service_id' => (int) $row['service_id'],
             'order_id' => (int) substr((string) $row['key_name'], strlen('order:')),
             'payment_id' => (int) ((array) json_decode((string) $row['payload'], true))['payment_id'],
         ], $rows);
+    }
+
+    /**
+     * PM3b-2b: how many deliveries are due for services on $closedPanels (null: the vpn module is disabled, all of
+     * them), left out by due().
+     *
+     * @param list<int>|null $closedPanels
+     */
+    public function dueOnClosedPanels(?array $closedPanels): int
+    {
+        if ([] === $closedPanels) {
+            return 0;
+        }
+        $sql = 'SELECT COUNT(*) FROM service_notification_log WHERE (type = ? OR (type = ? AND sent_at < ?))';
+        $params = [self::PENDING, self::SENDING, $this->staleBefore()];
+        $types = [];
+        if (null !== $closedPanels) {
+            $sql .= ' AND service_id IN (SELECT id FROM vpn_service WHERE panel_id IN (?))';
+            $params[] = $closedPanels;
+            $types[3] = ArrayParameterType::INTEGER;
+        }
+
+        return (int) $this->connection->fetchOne($sql, $params, $types);
     }
 
     /** Never to be sent (see the class comment): ABANDONED with its reason; true when this call abandoned it. */
