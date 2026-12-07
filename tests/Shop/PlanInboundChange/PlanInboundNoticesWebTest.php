@@ -7,6 +7,7 @@ namespace App\Tests\Shop\PlanInboundChange;
 use App\Entity\AdminUser;
 use App\Entity\Plan;
 use App\Entity\TrialPlan;
+use App\Module\Application\ModuleState;
 use App\Provisioning\Domain\VpnServiceStatus;
 use App\Shop\Domain\OrderType;
 use App\Tests\Support\AdminForms;
@@ -122,6 +123,8 @@ final class PlanInboundNoticesWebTest extends IntegrationTestCase
             foreach ($plans as $plan) {
                 $this->sellOn($plan, $this->nl);
             }
+            // The plugin rows are read once per request (PM3b-4); a fresh state so both rounds read them the same.
+            self::getContainer()->get(ModuleState::class)->reset();
             $counter = self::getContainer()->get(QueryCounter::class);
             $counter->start();
             $list = $this->client->request('GET', '/admin/plan');
