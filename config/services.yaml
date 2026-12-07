@@ -105,6 +105,8 @@ services:
     App\Provisioning\Infrastructure\VpnPanelDriverRegistry:
         arguments:
             $drivers: !tagged_iterator 'app.vpn_driver'
+            # PM3b-2a: no driver for a panel whose module or driver is disabled (also asked by both transports).
+            $gate: '@App\Module\Application\RemoteAccessGate'
 
     App\Payment\Infrastructure\PaymentGatewayRegistry:
         arguments:

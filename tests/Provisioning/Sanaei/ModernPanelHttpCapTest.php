@@ -95,7 +95,7 @@ final class ModernPanelHttpCapTest extends KernelTestCase
     {
         @unlink(self::$dir.'/accept-encoding.txt');
         $panel = (new VpnPanel())->setType('sanaei_3xui')->setTitle('local')->setBaseUrl('http://127.0.0.1:'.self::$port.'/'.$kind)->setPlainApiToken('cap-test-token');
-        $client = new ModernPanelHttpClient(new CurlHttpClient(), new PanelHttpClientFactory(), self::getContainer()->get(PanelCredentials::class), sleeper: static function (int $ms): void {
+        $client = new ModernPanelHttpClient(new CurlHttpClient(), new PanelHttpClientFactory(), self::getContainer()->get(PanelCredentials::class), self::getContainer()->get(\App\Module\Application\RemoteAccessGate::class), sleeper: static function (int $ms): void {
             self::fail('an oversized answer must not be retried');
         });
 

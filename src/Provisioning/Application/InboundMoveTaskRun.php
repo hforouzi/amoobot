@@ -25,6 +25,8 @@ final class InboundMoveTaskRun
     public bool $outOfTime = false;
     /** --dry-run: moves that are due, nothing was done. */
     public int $due = 0;
+    /** PM3b-2a: runs and moves left as they were because their panel's module or driver is disabled. */
+    public int $driverDisabled = 0;
 
     public function __construct(public readonly string $outcome = self::DONE)
     {
@@ -45,6 +47,7 @@ final class InboundMoveTaskRun
             'errors' => $this->errors,
             'out_of_time' => $this->outOfTime,
             'due' => $this->due,
+            'driver_disabled' => $this->driverDisabled,
         ];
     }
 }

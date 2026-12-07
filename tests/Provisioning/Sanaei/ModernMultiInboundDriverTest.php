@@ -313,7 +313,7 @@ final class ModernMultiInboundDriverTest extends TestCase
 
     public function testTheLegacyDriverRefusesAdditionalInboundsBeforeAnyRequest(): void
     {
-        $legacy = new Sanaei3xuiDriver(new Sanaei3xuiApiClient($this->fake->client(), new PanelHttpClientFactory(), $this->credentials()), new Sanaei3xuiRemoteIdParser(), new Sanaei3xuiConfigGenerator());
+        $legacy = new Sanaei3xuiDriver(new Sanaei3xuiApiClient($this->fake->client(), new PanelHttpClientFactory(), $this->credentials(), $this->openGate()), new Sanaei3xuiRemoteIdParser(), new Sanaei3xuiConfigGenerator());
         $panel = $this->fakePanel(true, true);
 
         try {

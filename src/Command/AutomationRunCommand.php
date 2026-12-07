@@ -238,6 +238,9 @@ final class AutomationRunCommand extends Command
                 $updated += $run->attached + $run->foundAttached;
                 $notified += $run->alertsSent;
                 $skipped += $run->skipped;
+                if ($run->driverDisabled > 0) {
+                    $io->note(sprintf('attach-inbounds: %d service(s) skipped, their panel\'s module or driver is disabled (nothing read or changed).', $run->driverDisabled));
+                }
                 $this->logger->info('automation_task_completed', ['task' => 'attach_inbounds', 'summary' => $run->toArray()]);
             } catch (\Throwable $e) {
                 ++$failed;
@@ -256,6 +259,9 @@ final class AutomationRunCommand extends Command
                 $notified += $run->alertsSent;
                 $skipped += $run->skipped;
                 $failed += $run->errors;
+                if ($run->driverDisabled > 0) {
+                    $io->note(sprintf('inbound-moves: %d run(s) or move(s) skipped, their panel\'s module or driver is disabled (nothing read or changed).', $run->driverDisabled));
+                }
                 $this->logger->info('automation_task_completed', ['task' => 'inbound_moves', 'summary' => $run->toArray()]);
             } catch (\Throwable $e) {
                 ++$failed;

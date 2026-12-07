@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Provisioning\Infrastructure\Sanaei3xui\Modern\Http;
 
 use App\Entity\VpnPanel;
+use App\Module\Application\RemoteAccessGate;
 use App\Provisioning\Infrastructure\PanelCredentials;
 use App\Provisioning\Infrastructure\PanelHttpClientFactory;
 use Psr\Log\LoggerInterface;
@@ -33,6 +34,8 @@ use App\Shared\Domain\SecretRedactor;
  *   logs and errors, so a path that carries a credential (a subscription id) is never written out.
  * - inside a PanelCallBudget pass (the attach pass after a sale) each request ends by the pass's end at the latest, and
  *   none is sent once it is over;
+ * - nothing at all is sent while the vpn module or the panel's driver is disabled (RemoteAccessGate, PM3b-2a): a
+ *   DriverDisabledException (a PanelApiException, NOT_CONFIGURED) before any I/O, not counted on the panel;
  * Each finished call is recorded on the panel (consecutive failures -> degraded); the caller flushes.
  */
 class ModernPanelHttpClient
@@ -53,6 +56,7 @@ class ModernPanelHttpClient
         private readonly HttpClientInterface $httpClient,
         private readonly PanelHttpClientFactory $panelHttpClientFactory,
         private readonly PanelCredentials $credentials,
+        private readonly RemoteAccessGate $gate,
         private readonly LoggerInterface $logger = new NullLogger(),
         ?\Closure $sleeper = null,
         private readonly PanelCallBudget $budget = new PanelCallBudget(),
@@ -69,6 +73,8 @@ class ModernPanelHttpClient
      */
     public function get(VpnPanel $panel, string $path, array $query = [], ?int $maxBodyBytes = null, ?string $label = null, bool $recordHealth = true): PanelResponse
     {
+        $this->gate->assertOpen($panel);
+
         return $this->request($panel, 'GET', $path, $query, null, $maxBodyBytes, $label, $recordHealth);
     }
 
@@ -80,6 +86,8 @@ class ModernPanelHttpClient
      */
     public function post(VpnPanel $panel, string $path, ?array $json = null, array $query = [], bool $recordHealth = true): PanelResponse
     {
+        $this->gate->assertOpen($panel);
+
         return $this->request($panel, 'POST', $path, $query, $json, null, null, $recordHealth);
     }
 

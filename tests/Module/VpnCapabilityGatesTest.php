@@ -104,7 +104,7 @@ final class VpnCapabilityGatesTest extends KernelTestCase
         $this->driver = new CapabilityLimitedVpnDriver($this->modernDriver(), CapabilitySet::of(...array_values(
             $declared ? $names : array_diff($names, [$capability])
         )));
-        $this->drivers = new VpnPanelDriverRegistry([$this->driver]);
+        $this->drivers = new VpnPanelDriverRegistry([$this->driver], $this->openGate(['capability_fake']));
         $this->capabilities = new VpnPanelCapabilities($this->drivers);
     }
 
@@ -319,10 +319,10 @@ final class VpnCapabilityGatesTest extends KernelTestCase
     {
         $this->select(VpnCapability::PANEL_SUB_LINKS, true);
         $this->panel->setType('capability_fake');
-        $resolver = new \App\Module\Application\VpnProviderResolver(new \App\Module\Application\ProviderDriverRegistry([$this->driver]));
-        self::assertSame($this->driver, (new VpnPanelDriverRegistry([], $resolver))->resolve($this->panel));
+        $resolver = new \App\Module\Application\VpnProviderResolver(new \App\Module\Application\ProviderDriverRegistry([$this->driver]), $this->openGate(['capability_fake']));
+        self::assertSame($this->driver, (new VpnPanelDriverRegistry([], $this->openGate(['capability_fake']), $resolver))->resolve($this->panel));
         $core = new \App\Provisioning\Infrastructure\DummyVpnPanelDriver();
-        self::assertSame($core, (new VpnPanelDriverRegistry([$core], $resolver))->resolve((new VpnPanel())->setType('dummy')));
+        self::assertSame($core, (new VpnPanelDriverRegistry([$core], $this->openGate(), $resolver))->resolve((new VpnPanel())->setType('dummy')));
     }
 
     #[DataProvider('declared')]

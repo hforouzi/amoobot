@@ -68,6 +68,10 @@ final class ServicesAttachInboundsCommand extends Command
 
             return Command::SUCCESS;
         }
+        if ($run->driverDisabled > 0) {
+            // PM3b-2a: the skip line (not a failure: the timer stays green while a module or driver is disabled).
+            $io->note(sprintf('%d service(s) skipped: their panel\'s module or driver is disabled; nothing was read or changed for them.', $run->driverDisabled));
+        }
         foreach ($run->stoppedPanels as $panelId => $serviceId) {
             $io->warning(sprintf('Panel #%d: stopped after %d services in a row could not be read (is it down?); the next run tries again.', $panelId, InboundAttachScheduler::MAX_CONSECUTIVE_FAILURES));
         }

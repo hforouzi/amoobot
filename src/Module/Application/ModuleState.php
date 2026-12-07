@@ -11,11 +11,20 @@ use Symfony\Contracts\Service\ResetInterface;
 /** State for this request only; missing built-in rows preserve the pre-PM2b behaviour. */
 final class ModuleState implements ResetInterface
 {
+    /** The vpn drivers that ship with the app: enabled while they have no plugin row. */
+    public const BUILT_IN_VPN_DRIVERS = ['sanaei_3xui', 'sanaei_3xui_legacy', 'dummy'];
+
     /** @var array<string, Plugin|null> */
     private array $rows = [];
 
-    public function __construct(private readonly PluginRegistry $plugins, private readonly ModuleAllowList $allowList)
-    {
+    /**
+     * @param list<string> $builtInVpnDrivers the tagged drivers of this build (the test environment adds its own)
+     */
+    public function __construct(
+        private readonly PluginRegistry $plugins,
+        private readonly ModuleAllowList $allowList,
+        private readonly array $builtInVpnDrivers = self::BUILT_IN_VPN_DRIVERS,
+    ) {
     }
 
     public function isEnabled(string $module): bool
@@ -36,7 +45,7 @@ final class ModuleState implements ResetInterface
         }
         $row = $this->row($driverCode);
         if (null === $row) {
-            return 'vpn' === $module && in_array($driverCode, ['sanaei_3xui', 'sanaei_3xui_legacy', 'dummy'], true);
+            return 'vpn' === $module && in_array($driverCode, $this->builtInVpnDrivers, true);
         }
 
         return $row->module() === $module && $row->isDriver() && Plugin::STATUS_ENABLED === $row->getStatus();

@@ -33,6 +33,8 @@ final class InboundAttachRun
     public int $panelFailures = 0;
     /** Services skipped: no longer active, panel not modern, or their panel stopped for this run. */
     public int $skipped = 0;
+    /** PM3b-2a: of $skipped, the services whose panel's module or driver is disabled (nothing read or written). */
+    public int $driverDisabled = 0;
     /** Admin alerts sent (one per service and kind: failed, given up, attached again). */
     public int $alertsSent = 0;
     /**
@@ -64,6 +66,7 @@ final class InboundAttachRun
             'skipped' => $this->skipped,
             'alerts_sent' => $this->alertsSent,
             'stopped_panels' => count($this->stoppedPanels),
+            'driver_disabled' => $this->driverDisabled,
         ];
     }
 }

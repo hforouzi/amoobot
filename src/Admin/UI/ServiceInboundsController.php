@@ -93,6 +93,7 @@ final class ServiceInboundsController extends AbstractController
             InboundAttachRetry::IN_PROGRESS => $this->flash('info', 'flash.service.retry_attach_in_progress'),
             InboundAttachRetry::SWITCHED_OFF => $this->flash('info', 'flash.service.retry_attach_switched_off'),
             InboundAttachRetry::NOT_MODERN => $this->flash('info', 'flash.service.retry_attach_not_modern'),
+            InboundAttachRetry::DRIVER_DISABLED => $this->flash('danger', 'flash.service.retry_attach_failed', ['%error%' => (string) $result->error]),
             default => $this->flash('info', 'flash.service.retry_attach_not_applicable'),
         };
 

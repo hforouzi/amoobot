@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Module\Application;
+
+use App\Entity\VpnPanel;
+
+/**
+ * PM3b-2a (design 4.6): no remote call of any kind to a panel while the vpn module or the panel's driver is disabled.
+ * Asked by every transport (ModernPanelHttpClient, Sanaei3xuiApiClient) before it sends anything, and by the driver
+ * lookup (VpnPanelDriverRegistry, VpnProviderResolver). State comes from ModuleState only: missing built-in plugin
+ * rows count as enabled, so an install without rows behaves as before.
+ *
+ * The driver of a panel is named by its type. A 3x-ui panel that is not in modern mode is also driven by the legacy
+ * driver, so its row is asked as well: disabling either closes the gate for it.
+ */
+final class RemoteAccessGate
+{
+    public const MODULE = 'vpn';
+    public const LEGACY_SANAEI = 'sanaei_3xui_legacy';
+
+    public function __construct(private readonly ModuleState $state)
+    {
+    }
+
+    /**
+     * @phpstan-impure the plugin rows may change between two calls (another request, ModuleState::reset())
+     */
+    public function isOpen(VpnPanel $panel): bool
+    {
+        return null === $this->closedBecause($panel);
+    }
+
+    /**
+     * @throws DriverDisabledException
+     */
+    public function assertOpen(VpnPanel $panel): void
+    {
+        $reason = $this->closedBecause($panel);
+        if (null !== $reason) {
+            throw new DriverDisabledException($panel->getId(), $reason);
+        }
+    }
+
+    /**
+     * Why the gate is closed for this panel ('module_disabled' or 'driver_disabled'), or null when it is open.
+     *
+     * @phpstan-impure
+     */
+    public function closedBecause(VpnPanel $panel): ?string
+    {
+        if (!$this->state->isEnabled(self::MODULE)) {
+            return 'module_disabled';
+        }
+        foreach (self::driverCodes($panel) as $code) {
+            if (!$this->state->isDriverEnabled(self::MODULE, $code)) {
+                return 'driver_disabled';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function driverCodes(VpnPanel $panel): array
+    {
+        $type = $panel->getType();
+
+        return 'sanaei_3xui' === $type && !$panel->isModern() ? [$type, self::LEGACY_SANAEI] : [$type];
+    }
+}

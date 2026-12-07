@@ -304,7 +304,7 @@ final class ModernDriverTest extends TestCase
 
     public function testTheRegistryPicksTheDriverByEffectiveMode(): void
     {
-        $legacy = new Sanaei3xuiDriver(new Sanaei3xuiApiClient($this->fake->client(), new PanelHttpClientFactory(), $this->credentials()), new Sanaei3xuiRemoteIdParser(), new Sanaei3xuiConfigGenerator());
+        $legacy = new Sanaei3xuiDriver(new Sanaei3xuiApiClient($this->fake->client(), new PanelHttpClientFactory(), $this->credentials(), $this->openGate()), new Sanaei3xuiRemoteIdParser(), new Sanaei3xuiConfigGenerator());
         $panel = $this->fakePanel();
 
         self::assertTrue($legacy->supports($panel), 'auto, never probed: legacy');

@@ -525,7 +525,7 @@ final class ModernInboundDetachDriverTest extends TestCase
     {
         $clock = new MockClock('2026-11-04 12:00:00');
         $budget = new PanelCallBudget($clock);
-        $http = new ModernPanelHttpClient($this->fake->client(), new PanelHttpClientFactory(), $this->credentials(), new \Psr\Log\NullLogger(), function (int $ms): void {
+        $http = new ModernPanelHttpClient($this->fake->client(), new PanelHttpClientFactory(), $this->credentials(), $this->openGate(), new \Psr\Log\NullLogger(), function (int $ms): void {
             $this->sleeps[] = $ms;
         }, $budget);
 

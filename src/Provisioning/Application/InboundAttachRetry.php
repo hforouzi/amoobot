@@ -22,6 +22,8 @@ final readonly class InboundAttachRetry
     public const NOT_APPLICABLE = 'not_applicable';
     /** The panel is not (any more) in modern mode. */
     public const NOT_MODERN = 'not_modern';
+    /** PM3b-2a: the vpn module or the panel's driver is disabled: nothing was sent and every row is as it was. */
+    public const DRIVER_DISABLED = 'driver_disabled';
 
     public function __construct(
         public string $outcome,

@@ -11,6 +11,8 @@ use App\Entity\VpnInbound;
 use App\Entity\VpnPanel;
 use App\Entity\VpnService;
 use App\Entity\VpnServiceInbound;
+use App\Module\Application\DriverDisabledException;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Provisioning\Domain\Dto\InboundDetachResult;
 use App\Provisioning\Domain\Dto\InboundMoveAttachResult;
@@ -112,6 +114,10 @@ final class InboundMoveRunner
     public const REMOVE_NOT_ON_PRIMARY = 'The client is not on its primary inbound on the panel (changed by hand?): nothing sent.';
     public const PLAN_SELLS_AGAIN = 'the plan sells inbound #%d again: take it off the plan, then --resume; or --cancel, or --undo to put it back';
     public const NOT_LATEST = 'Run #%d is not the plan\'s latest run: undo the later run first, so that its work is not taken away under it.';
+    public const DRIVER_DISABLED_RUN = 'Run #%d: the VPN module or the driver of its panel is disabled: nothing was read or changed.';
+    public const DRIVER_DISABLED_MOVE = 'left as it was: the VPN module or this panel\'s driver is disabled';
+    /** The move states a step that did not reach the panel leaves (PM3b-2a restores only these). */
+    private const UNSETTLED_STATES = [ServiceInboundMove::STATE_PLANNED, ServiceInboundMove::STATE_ATTACHING, ServiceInboundMove::STATE_DETACHING, ServiceInboundMove::STATE_FAILED, ServiceInboundMove::STATE_SKIPPED];
 
     private const REMOVE_UNDONE = 'the inbound is back on the client';
     private const ADD_UNDONE = 'the inbound is off the client';
@@ -154,6 +160,7 @@ final class InboundMoveRunner
         private readonly AdminAuditLogger $auditLogger,
         private readonly LoggerInterface $logger,
         private readonly UnknownProductTypeGuard $unknownTypes,
+        private readonly RemoteAccessGate $gate,
         private readonly Sanaei3xuiRemoteIdParser $remoteIdParser = new Sanaei3xuiRemoteIdParser(),
     ) {
     }
@@ -185,6 +192,9 @@ final class InboundMoveRunner
         $remove = InboundMoveRun::KIND_REMOVE === $run['kind'];
         if (($add || $remove) && !$this->retries->enabled()) {
             return new InboundMovePass(InboundMovePass::SWITCHED_OFF, sprintf('Multi-inbound plans are switched off (%s): nothing was done.', MultiInboundSettings::ENABLED));
+        }
+        if (null !== $closed = $this->runGateClosed($runId)) {
+            return $closed;
         }
         $planId = (int) $run['plan_id'];
         $graceHours = 1 === (int) $run['keep_old'] ? null : max(0, (int) $run['grace_hours']);
@@ -241,10 +251,10 @@ final class InboundMoveRunner
                     }
                     continue;
                 }
-                $item = $step($moveId);
+                $item = $this->gatedStep($step, $moveId, $pass);
                 if (InboundMoveItem::IDENTITY_CHANGED === $item->outcome) {
                     // Picked again at once (4.3 step 3), for the credentials the service has now.
-                    $item = $step($moveId);
+                    $item = $this->gatedStep($step, $moveId, $pass);
                 }
                 if (InboundMoveItem::REATTACHED === $item->outcome || (InboundMoveItem::SWITCHED === $item->outcome && 0 === $graceHours)) {
                     // B attached again (retire) or a run without grace: the retire is a step of its own, at once, once.
@@ -253,7 +263,7 @@ final class InboundMoveRunner
                         $onItem($item);
                     }
                     $readFailures = 0;
-                    $item = $this->one($moveId, $planId, $scope, $runId, $graceHours);
+                    $item = $this->gatedStep(fn (int $id): InboundMoveItem => $this->one($id, $planId, $scope, $runId, $graceHours), $moveId, $pass);
                     if (InboundMoveItem::BUSY === $item->outcome && 0 === $graceHours) {
                         // Switched, but the retire was not due (or taken) after all: nothing more to say.
                         continue;
@@ -302,6 +312,147 @@ final class InboundMoveRunner
         return new InboundMoveItem($moveId, (int) $owner['id'], '-', '-', InboundMoveItem::SKIPPED, 'unknown product type: left alone');
     }
 
+    /**
+     * PM3b-2a: the pass to return when the module or driver of every panel of the run's services is disabled (one log
+     * line; nothing is read or written, the run keeps its status), or null to go on. A run with an open panel goes on:
+     * gatedStep() leaves the moves of the closed ones alone.
+     */
+    private function runGateClosed(int $runId): ?InboundMovePass
+    {
+        $reason = null;
+        foreach ($this->db()->fetchFirstColumn('SELECT DISTINCT s.panel_id FROM service_inbound_move m JOIN vpn_service s ON s.id = m.service_id WHERE m.run_id = ? AND s.panel_id IS NOT NULL', [$runId]) as $panelId) {
+            $panel = $this->entityManager->find(VpnPanel::class, (int) $panelId);
+            if (!$panel instanceof VpnPanel || null === $reason = $this->gate->closedBecause($panel)) {
+                return null;
+            }
+        }
+        if (null === $reason) {
+            return null;
+        }
+        $this->logger->info('inbound_move_run_skipped', ['run_id' => $runId, 'reason' => $reason]);
+
+        return new InboundMovePass(InboundMovePass::DRIVER_DISABLED, sprintf(self::DRIVER_DISABLED_RUN, $runId));
+    }
+
+    /**
+     * PM3b-2a (design 4.6): one step (phase 1, retire, add, remove or an undo) of a move, only while its panel's module
+     * and driver are enabled. Closed before the step: nothing is claimed, read or written (one log line, skipped; the
+     * move stays due). Refused during the step (DriverDisabledException, or the gate found closed after a step that did
+     * not reach the panel): the move row and the service's inbound rows are put back exactly as they were before the
+     * claim (no state change, no attempt counted), unless a panel change was written meanwhile, which stands.
+     *
+     * @param \Closure(int): InboundMoveItem $step
+     */
+    private function gatedStep(\Closure $step, int $moveId, InboundMovePass $pass): InboundMoveItem
+    {
+        $panelId = $this->db()->fetchOne('SELECT s.panel_id FROM service_inbound_move m JOIN vpn_service s ON s.id = m.service_id WHERE m.id = ?', [$moveId]);
+        $panel = false === $panelId || null === $panelId ? null : $this->entityManager->find(VpnPanel::class, (int) $panelId);
+        if (!$panel instanceof VpnPanel) {
+            return $step($moveId);
+        }
+        if (null !== $reason = $this->gate->closedBecause($panel)) {
+            return $this->leftForGate($moveId, (int) $panel->getId(), $reason, $pass);
+        }
+        $before = $this->moveSnapshot($moveId);
+        try {
+            $item = $step($moveId);
+        } catch (DriverDisabledException $e) {
+            $this->restoreMove($before);
+
+            return $this->leftForGate($moveId, (int) $panel->getId(), $e->reason, $pass);
+        }
+        if (in_array($item->outcome, [InboundMoveItem::FAILED, InboundMoveItem::SKIPPED, InboundMoveItem::IDENTITY_CHANGED], true) && null !== $reason = $this->gate->closedBecause($panel)) {
+            // The driver may have turned the refusal into a failed result: nothing reached the panel.
+            $this->restoreMove($before);
+
+            return $this->leftForGate($moveId, (int) $panel->getId(), $reason, $pass);
+        }
+
+        return $item;
+    }
+
+    private function leftForGate(int $moveId, int $panelId, string $reason, InboundMovePass $pass): InboundMoveItem
+    {
+        $move = $this->db()->fetchAssociative('SELECT service_id, from_inbound_id, to_inbound_id FROM service_inbound_move WHERE id = ?', [$moveId]);
+        ++$pass->driverDisabled;
+        $this->logger->info('inbound_move_skipped', ['move_id' => $moveId, 'service_id' => false === $move ? null : (int) $move['service_id'], 'panel_id' => $panelId, 'reason' => $reason]);
+
+        return new InboundMoveItem($moveId, false === $move ? 0 : (int) $move['service_id'], false === $move ? '-' : '#'.$move['from_inbound_id'], false === $move ? '-' : '#'.$move['to_inbound_id'], InboundMoveItem::SKIPPED, self::DRIVER_DISABLED_MOVE);
+    }
+
+    /**
+     * @return array{move: array<string, mixed>|false, service: array<string, mixed>|false, rows: list<array<string, mixed>>}
+     */
+    private function moveSnapshot(int $moveId): array
+    {
+        $move = $this->db()->fetchAssociative('SELECT * FROM service_inbound_move WHERE id = ?', [$moveId]);
+        $serviceId = false === $move ? 0 : (int) $move['service_id'];
+
+        return [
+            'move' => $move,
+            'service' => $this->db()->fetchAssociative('SELECT inbound_id, remote_id, inbound_changed_at FROM vpn_service WHERE id = ?', [$serviceId]),
+            'rows' => $this->db()->fetchAllAssociative('SELECT * FROM vpn_service_inbound WHERE service_id = ? ORDER BY id', [$serviceId]),
+        ];
+    }
+
+    /**
+     * Puts a move and its service's inbound rows back as moveSnapshot() read them, in the lock order of step 1, unless
+     * the service's inbound or remote id changed or the move reached a settled state meanwhile (a panel change was
+     * written: it stands).
+     *
+     * @param array{move: array<string, mixed>|false, service: array<string, mixed>|false, rows: list<array<string, mixed>>} $before
+     */
+    private function restoreMove(array $before): void
+    {
+        if (false === $before['move'] || false === $before['service']) {
+            return;
+        }
+        $this->rollBackOpen();
+        $moveId = (int) $before['move']['id'];
+        $serviceId = (int) $before['move']['service_id'];
+        $restored = $this->transactional(function (Connection $db) use ($before, $moveId, $serviceId): bool {
+            $service = $db->fetchAssociative('SELECT inbound_id, remote_id, inbound_changed_at FROM vpn_service WHERE id = ? FOR UPDATE', [$serviceId]);
+            $current = [];
+            foreach ($db->fetchAllAssociative('SELECT id FROM vpn_service_inbound WHERE service_id = ? ORDER BY id FOR UPDATE', [$serviceId]) as $row) {
+                $current[(int) $row['id']] = true;
+            }
+            $state = $db->fetchOne('SELECT state FROM service_inbound_move WHERE id = ? FOR UPDATE', [$moveId]);
+            if ($service != $before['service'] || !in_array($state, self::UNSETTLED_STATES, true)) {
+                return false;
+            }
+            $move = $before['move'];
+            unset($move['id']);
+            $db->update('service_inbound_move', $move, ['id' => $moveId]);
+            $kept = [];
+            foreach ($before['rows'] as $row) {
+                $rowId = (int) $row['id'];
+                $kept[$rowId] = true;
+                if (isset($current[$rowId])) {
+                    $values = $row;
+                    unset($values['id']);
+                    $db->update('vpn_service_inbound', $values, ['id' => $rowId]);
+                } else {
+                    $db->insert('vpn_service_inbound', $row);
+                }
+            }
+            foreach (array_keys(array_diff_key($current, $kept)) as $rowId) {
+                $db->delete('vpn_service_inbound', ['id' => $rowId]);
+            }
+
+            return true;
+        });
+        $this->entityManager->clear();
+        $this->logger->info('inbound_move_restored', ['move_id' => $moveId, 'service_id' => $serviceId, 'restored' => $restored]);
+    }
+
+    /** A refusal thrown inside a step's transaction leaves nothing open behind it. */
+    private function rollBackOpen(): void
+    {
+        while ($this->db()->isTransactionActive()) {
+            $this->db()->rollBack();
+        }
+    }
+
     /** The moves of a run that a pass would look at now (--dry-run of the scheduled task; at most 1000). */
     public function dueCount(int $runId): int
     {
@@ -340,6 +491,9 @@ final class InboundMoveRunner
         if (false !== $this->db()->fetchOne("SELECT id FROM inbound_move_run WHERE plan_id = ? AND id > ? AND (kind <> 'primary' OR ? <> 'primary') LIMIT 1", [$planId, $runId, $run['kind']])) {
             return new InboundMovePass(InboundMovePass::REFUSED, sprintf(self::NOT_LATEST, $runId));
         }
+        if (null !== $closed = $this->runGateClosed($runId)) {
+            return $closed;
+        }
         $open = in_array($run['status'], InboundMoveRun::OPEN_STATUSES, true);
         if ($open) {
             // No runner takes another service of this run meanwhile (it stops after the service in hand).
@@ -367,9 +521,9 @@ final class InboundMoveRunner
             }
             foreach ($ids as $moveId) {
                 $lastId = $moveId;
-                $item = $step($moveId);
+                $item = $this->gatedStep($step, $moveId, $pass);
                 if (InboundMoveItem::IDENTITY_CHANGED === $item->outcome) {
-                    $item = $step($moveId);
+                    $item = $this->gatedStep($step, $moveId, $pass);
                 }
                 match ($item->outcome) {
                     InboundMoveItem::UNDONE => ++$pass->undone,

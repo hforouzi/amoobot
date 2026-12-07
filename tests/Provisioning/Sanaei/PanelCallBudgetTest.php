@@ -23,6 +23,8 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  */
 final class PanelCallBudgetTest extends TestCase
 {
+    use \App\Tests\Support\OpenRemoteAccessGate;
+
     private MockClock $clock;
     private PanelCallBudget $budget;
     /** @var list<array{string, float, float}> method, max_duration, timeout of each request that was sent */
@@ -106,7 +108,7 @@ final class PanelCallBudgetTest extends TestCase
     private function firstBackoffSeconds(): float
     {
         $delays = [];
-        $client = new ModernPanelHttpClient(new MockHttpClient(static fn (): MockResponse => new MockResponse('', ['http_code' => 503])), new PanelHttpClientFactory(), $this->credentials(), sleeper: static function (int $ms) use (&$delays): void {
+        $client = new ModernPanelHttpClient(new MockHttpClient(static fn (): MockResponse => new MockResponse('', ['http_code' => 503])), new PanelHttpClientFactory(), $this->credentials(), $this->openGate(), sleeper: static function (int $ms) use (&$delays): void {
             $delays[] = $ms;
         });
         try {
@@ -125,7 +127,7 @@ final class PanelCallBudgetTest extends TestCase
             return array_shift($this->answers) ?? new MockResponse('{"success":true,"msg":"","obj":null}', ['response_headers' => ['content-type' => 'application/json']]);
         });
 
-        return new ModernPanelHttpClient($http, new PanelHttpClientFactory(), $this->credentials(), sleeper: function (int $ms): void {
+        return new ModernPanelHttpClient($http, new PanelHttpClientFactory(), $this->credentials(), $this->openGate(), sleeper: function (int $ms): void {
             $this->clock->sleep($ms / 1000);
         }, budget: $this->budget);
     }
