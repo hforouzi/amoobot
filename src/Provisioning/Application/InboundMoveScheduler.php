@@ -93,9 +93,16 @@ final class InboundMoveScheduler
                 $this->logger->error('inbound_move_task_run_failed', ['run_id' => $runId, 'class' => $e::class, 'error' => SafeText::of($e->getMessage(), '', 255, $this->planner->panelSecrets())]);
                 continue;
             }
+            if (InboundMovePass::DRIVER_DISABLED === $pass->outcome) {
+                // PM3b-2a: the skip line was logged by the runner; not a failure of the job.
+                ++$task->driverDisabled;
+
+                continue;
+            }
             if (InboundMovePass::RAN !== $pass->outcome) {
                 continue;
             }
+            $task->driverDisabled += $pass->driverDisabled;
             ++$task->runs;
             $task->moved += $pass->switched + $pass->added + $pass->removed;
             $task->retired += $pass->retired;

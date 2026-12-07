@@ -20,6 +20,8 @@ final class InboundMovePass
     public const NOT_OPEN = 'not_open';
     /** Called inside a transaction, or an undo of a run that is not the plan's latest: nothing was done. */
     public const REFUSED = 'refused';
+    /** PM3b-2a: the module or driver of every panel of the run is disabled: nothing was read or written. */
+    public const DRIVER_DISABLED = 'driver_disabled';
 
     public string $kind = InboundMoveRun::KIND_PRIMARY;
     public int $switched = 0;
@@ -49,6 +51,8 @@ final class InboundMovePass
     public int $leftAlone = 0;
     /** --undo / --cancel: services not moved yet that will not be moved any more. */
     public int $cancelled = 0;
+    /** PM3b-2a: moves left exactly as they were (counted in $skipped too): their panel's module or driver is disabled. */
+    public int $driverDisabled = 0;
     /** The runner paused the run in this pass (5 failed panel reads in a row). */
     public bool $paused = false;
     /** The caller's time limit ended the pass (the scheduled task): the rest stays due for the next pass. */
@@ -92,6 +96,9 @@ final class InboundMovePass
             'counts' => $this->counts,
         ];
 
+        if ($this->driverDisabled > 0) {
+            $array['driver_disabled'] = $this->driverDisabled;
+        }
         if (InboundMoveRun::KIND_PRIMARY === $this->kind) {
             return $array;
         }

@@ -606,7 +606,7 @@ final class PlanApplyInboundsCommand extends Command
                 $io->writeln(sprintf('Service #%d: %s → %s: %s%s', $item->serviceId, $item->from, $item->to, $item->outcome, null === $item->text ? '' : ': '.$item->text));
             }
         });
-        if (in_array($pass->outcome, [InboundMovePass::SWITCHED_OFF, InboundMovePass::NOT_OPEN, InboundMovePass::REFUSED], true)) {
+        if (in_array($pass->outcome, [InboundMovePass::SWITCHED_OFF, InboundMovePass::NOT_OPEN, InboundMovePass::REFUSED, InboundMovePass::DRIVER_DISABLED], true)) {
             return $this->fail($io, $output, $json, (string) $pass->message);
         }
         $failed = $pass->counts['failed'] > 0 || 'paused' === $pass->runStatus;

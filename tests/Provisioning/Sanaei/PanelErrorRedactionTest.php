@@ -96,7 +96,7 @@ final class PanelErrorRedactionTest extends TestCase
             self::markTestSkipped('something listens on 127.0.0.1:80');
         }
         $panel = (new VpnPanel())->setType('sanaei_3xui')->setTitle('local')->setBaseUrl('http://127.0.0.1:80/secret/')->setPlainApiToken(Fake3xuiPanel::TOKEN);
-        $http = new ModernPanelHttpClient(new CurlHttpClient(), new PanelHttpClientFactory(), $this->credentials(), $this->logger, static function (int $ms): void {
+        $http = new ModernPanelHttpClient(new CurlHttpClient(), new PanelHttpClientFactory(), $this->credentials(), $this->openGate(), $this->logger, static function (int $ms): void {
         });
 
         try {

@@ -29,6 +29,8 @@ use Symfony\Component\HttpClient\HttpClient;
 #[Group('panel-e2e')]
 final class LivePanelContractTest extends TestCase
 {
+    use \App\Tests\Support\OpenRemoteAccessGate;
+
     private VpnPanel $panel;
     private ModernPanelHttpClient $http;
     private PanelCredentials $credentials;
@@ -44,13 +46,13 @@ final class LivePanelContractTest extends TestCase
         $this->panel = (new VpnPanel())->setType('sanaei_3xui')->setTitle('e2e')->setBaseUrl($url)->setPlainApiToken($token)
             ->setTlsPinSha256((string) (getenv('PANEL_E2E_TLS_PIN') ?: ''));
         // The real network (the test container's HttpClient is a mock).
-        $this->http = new ModernPanelHttpClient(HttpClient::create(), new PanelHttpClientFactory(), $credentials);
+        $this->http = new ModernPanelHttpClient(HttpClient::create(), new PanelHttpClientFactory(), $credentials, $this->openGate());
         $this->credentials = $credentials;
     }
 
     public function testTheTokenReadsTheClientsApi(): void
     {
-        $probe = new SanaeiCapabilityProbe($this->http, new Sanaei3xuiApiClient(HttpClient::create(), new PanelHttpClientFactory(), $this->credentials), $this->credentials);
+        $probe = new SanaeiCapabilityProbe($this->http, new Sanaei3xuiApiClient(HttpClient::create(), new PanelHttpClientFactory(), $this->credentials, $this->openGate()), $this->credentials);
         $report = $probe->probe($this->panel);
 
         self::assertSame(SanaeiIntegrationMode::MODERN, $report->detected, $report->message);

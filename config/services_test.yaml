@@ -6,6 +6,13 @@ services:
         public: true
         tags: ['app.vpn_driver']
 
+    # PM3b-2a: the programmable driver above is a tagged (built-in) driver of the test build, so like the real built-in
+    # drivers it is enabled while it has no plugin row (RemoteAccessGate asks ModuleState for the panel's driver).
+    App\Module\Application\ModuleState:
+        autowire: true
+        arguments:
+            $builtInVpnDrivers: ['sanaei_3xui', 'sanaei_3xui_legacy', 'dummy', 'test']
+
     # Records translation keys a page uses that its locale does not define (TranslationCompletenessTest).
     App\Tests\Support\MissingTranslationRecorder:
         decorates: translator

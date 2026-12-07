@@ -16,6 +16,7 @@ use App\Provisioning\Infrastructure\Sanaei3xui\Modern\Probe\SanaeiCapabilityProb
 use App\Provisioning\Infrastructure\Sanaei3xui\Sanaei3xuiApiClient;
 use App\Provisioning\Infrastructure\Sanaei3xui\Sanaei3xuiRemoteIdParser;
 use App\Shared\Infrastructure\SecretCipher;
+use App\Tests\Support\OpenRemoteAccessGate;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -24,6 +25,8 @@ use Psr\Log\NullLogger;
  */
 trait Fake3xuiWiring
 {
+    use OpenRemoteAccessGate;
+
     protected Fake3xuiPanel $fake;
     /** @var list<int> milliseconds the HTTP client waited before retries */
     protected array $sleeps = [];
@@ -35,14 +38,14 @@ trait Fake3xuiWiring
 
     protected function modernHttp(?PanelHttpClientFactory $factory = null, ?LoggerInterface $logger = null): ModernPanelHttpClient
     {
-        return new ModernPanelHttpClient($this->fake->client(), $factory ?? new PanelHttpClientFactory(), $this->credentials(), $logger ?? new NullLogger(), function (int $ms): void {
+        return new ModernPanelHttpClient($this->fake->client(), $factory ?? new PanelHttpClientFactory(), $this->credentials(), $this->openGate(), $logger ?? new NullLogger(), function (int $ms): void {
             $this->sleeps[] = $ms;
         });
     }
 
     protected function legacyApi(): Sanaei3xuiApiClient
     {
-        return new Sanaei3xuiApiClient($this->fake->client(), new PanelHttpClientFactory(), $this->credentials());
+        return new Sanaei3xuiApiClient($this->fake->client(), new PanelHttpClientFactory(), $this->credentials(), $this->openGate());
     }
 
     protected function capabilityProbe(): SanaeiCapabilityProbe

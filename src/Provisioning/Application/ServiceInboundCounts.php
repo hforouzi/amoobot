@@ -6,6 +6,7 @@ namespace App\Provisioning\Application;
 
 use App\Entity\VpnService;
 use App\Entity\VpnServiceInbound;
+use App\Module\Application\DriverDisabledException;
 use App\Provisioning\Domain\VpnCapability;
 use App\Provisioning\Domain\VpnServiceStatus;
 use App\Provisioning\Infrastructure\VpnPanelDriverRegistry;
@@ -113,7 +114,12 @@ final class ServiceInboundCounts
         if (null === $panel) {
             return false;
         }
-        $driver = $this->driverRegistry->resolve($panel);
+        try {
+            $driver = $this->driverRegistry->resolve($panel);
+        } catch (DriverDisabledException) {
+            // PM3b-2a: the scheduled run skips it while its module or driver is disabled.
+            return false;
+        }
 
         return VpnCapability::has($driver, VpnCapability::MULTI_INBOUND)
             && VpnCapability::has($driver, VpnCapability::PER_USER_INBOUND_SELECTION);

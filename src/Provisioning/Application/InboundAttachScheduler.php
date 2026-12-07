@@ -6,6 +6,8 @@ namespace App\Provisioning\Application;
 
 use App\Entity\VpnService;
 use App\Entity\VpnServiceInbound;
+use App\Module\Application\DriverDisabledException;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Provisioning\Domain\InboundAttachDriverInterface;
 use App\Provisioning\Domain\VpnCapability;
@@ -46,6 +48,10 @@ use Psr\Log\LoggerInterface;
  * MAX_CONSECUTIVE_FAILURES services in a row is not asked again in this run; the other panels go on.
  *
  * Finally the admins are alerted once (InboundAttachAlerts), also when only the retry toggle is off.
+ *
+ * PM3b-2a (design 4.6): a service whose panel's module or driver is disabled (RemoteAccessGate) is skipped before
+ * anything is read or written, with one log line; the run still succeeds. A refusal during the read writes nothing
+ * either, and is not counted as a panel failure.
  */
 final class InboundAttachScheduler
 {
@@ -74,6 +80,7 @@ final class InboundAttachScheduler
         private readonly InboundAttachAlerts $alerts,
         private readonly LoggerInterface $logger,
         private readonly UnknownProductTypeGuard $unknownTypes,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -158,6 +165,9 @@ final class InboundAttachScheduler
 
             return sprintf('skipped (panel #%d stopped for this run)', $panelId);
         }
+        if (!$this->gate->isOpen($panel)) {
+            return $this->driverDisabled($serviceId, $panelId, (string) $this->gate->closedBecause($panel), $run);
+        }
         $driver = $this->driverRegistry->resolve($panel);
         if (!$driver instanceof InboundAttachDriverInterface || (!VpnCapability::has($driver, VpnCapability::MULTI_INBOUND) || !VpnCapability::has($driver, VpnCapability::PER_USER_INBOUND_SELECTION))) {
             ++$run->skipped;
@@ -183,6 +193,9 @@ final class InboundAttachScheduler
             } else {
                 [$read, $changed] = $this->reconcile($serviceId, $before, $onPanel, $run);
             }
+        } catch (DriverDisabledException $e) {
+            // Refused before anything was sent (the gate closed during this run): nothing was written.
+            return $this->driverDisabled($serviceId, $panelId, $e->reason, $run);
         } catch (\Throwable $e) {
             $readFailed = true;
             ++$run->panelFailures;
@@ -205,6 +218,7 @@ final class InboundAttachScheduler
             InboundAttachRetry::DONE => sprintf('retried: %d attached, %d still failed', $retry->attached, $retry->failed),
             InboundAttachRetry::FAILED => sprintf('retried: %d still failed', $retry->failed),
             InboundAttachRetry::IN_PROGRESS => 'retry in progress elsewhere',
+            InboundAttachRetry::DRIVER_DISABLED => 'not retried (module or driver disabled meanwhile): rows left as they were',
             default => 'nothing to retry',
         };
         $run->attached += $retry->attached;
@@ -215,6 +229,15 @@ final class InboundAttachScheduler
         }
 
         return $read.'; '.$retried;
+    }
+
+    private function driverDisabled(int $serviceId, int $panelId, string $reason, InboundAttachRun $run): string
+    {
+        ++$run->skipped;
+        ++$run->driverDisabled;
+        $this->logger->info('scheduled_inbound_attach_skipped', ['service_id' => $serviceId, 'panel_id' => $panelId, 'reason' => $reason]);
+
+        return sprintf('skipped (%s)', 'module_disabled' === $reason ? 'the vpn module is disabled' : 'the panel\'s driver is disabled');
     }
 
     /**

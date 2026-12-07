@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Provisioning\Infrastructure\Sanaei3xui;
 
 use App\Entity\VpnPanel;
+use App\Module\Application\DriverDisabledException;
+use App\Module\Application\RemoteAccessGate;
 use App\Provisioning\Infrastructure\PanelCredentials;
 use App\Provisioning\Infrastructure\PanelHttpClientFactory;
 use App\Shared\Domain\SecretRedactor;
@@ -21,6 +23,7 @@ final class Sanaei3xuiApiClient
         private readonly HttpClientInterface $httpClient,
         private readonly PanelHttpClientFactory $panelHttpClientFactory,
         private readonly PanelCredentials $credentials,
+        private readonly RemoteAccessGate $gate,
     ) {
     }
 
@@ -322,6 +325,16 @@ final class Sanaei3xuiApiClient
 
     private function request(VpnPanel $panel, string $method, string $path, array $options = [], bool $expectJson = true): array
     {
+        // PM3b-2a: nothing is sent while the vpn module or this panel's driver is disabled. This client reports failures
+        // as results, never as exceptions, so the gate's refusal is one too: its callers' usual failure handling.
+        try {
+            $this->gate->assertOpen($panel);
+        } catch (DriverDisabledException $e) {
+            $this->log(sprintf('panel_request_refused panel_id=%s reason="%s" endpoint="%s"', $panel->getId() ?? 'null', $e->reason, $path));
+
+            return $this->errorResult($e->reason);
+        }
+
         $requestUrl = $this->buildApiUrl($panel, $path);
         if ('' === trim($requestUrl)) {
             return $this->errorResult('invalid_base_url');
