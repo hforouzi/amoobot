@@ -51,6 +51,20 @@ final class ModuleState implements ResetInterface
         return $row->module() === $module && $row->isDriver() && Plugin::STATUS_ENABLED === $row->getStatus();
     }
 
+    /**
+     * PM3b-2b: whether this driver exists for the module at all (a plugin row, or a built-in driver), enabled or not.
+     * A panel type no driver serves is "missing", not "disabled".
+     */
+    public function isDriverKnown(string $module, string $driverCode): bool
+    {
+        $row = $this->row($driverCode);
+        if (null === $row) {
+            return 'vpn' === $module && in_array($driverCode, $this->builtInVpnDrivers, true);
+        }
+
+        return $row->module() === $module && $row->isDriver();
+    }
+
     /** @return list<string> */
     public function enabledModules(): array
     {

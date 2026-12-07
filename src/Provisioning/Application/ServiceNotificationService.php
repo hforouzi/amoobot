@@ -10,6 +10,8 @@ use App\Bot\Infrastructure\TelegramApiRejected;
 use App\Entity\ServiceNotificationLog;
 use App\Entity\TelegramAccount;
 use App\Entity\VpnService;
+use App\Module\Application\ClosedPanelFilter;
+use App\Module\Application\RemoteAccessGate;
 use App\Module\Application\UnknownProductTypeGuard;
 use App\Provisioning\Domain\VpnServiceStatus;
 use App\Shared\Infrastructure\SafeErrorLog;
@@ -18,6 +20,9 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final class ServiceNotificationService
 {
+    /** PM3b-2b: services the last loadServices() left out because their module or driver is disabled. */
+    private int $driverUnavailable = 0;
+
     private const SETTING_EXPIRY_DAYS = 'service.notify.expiry_days';
     private const SETTING_TRAFFIC_THRESHOLDS = 'service.notify.traffic_thresholds';
 
@@ -27,6 +32,8 @@ final class ServiceNotificationService
         private readonly BotTextResolver $botTextResolver,
         private readonly SettingValueProvider $settingValueProvider,
         private readonly UnknownProductTypeGuard $unknownTypes,
+        private readonly RemoteAccessGate $gate,
+        private readonly ClosedPanelFilter $closedPanels,
         private readonly string $serviceNotifyExpiryDays = '3,1',
         private readonly string $serviceNotifyTrafficThresholds = '50,80,95,100',
     ) {
@@ -111,7 +118,7 @@ final class ServiceNotificationService
             }
         }
 
-        return new NotificationSummary($checked, $sent, $skipped, $failed, $undeliverable);
+        return new NotificationSummary($checked, $sent, $skipped, $failed, $undeliverable, $this->driverUnavailable);
     }
 
     public function sendTrafficWarningsWithOptions(bool $dryRun = false, int $limit = 100): NotificationSummary
@@ -182,7 +189,7 @@ final class ServiceNotificationService
             }
         }
 
-        return new NotificationSummary($checked, $sent, $skipped, $failed, $undeliverable);
+        return new NotificationSummary($checked, $sent, $skipped, $failed, $undeliverable, $this->driverUnavailable);
     }
 
     public function sendExpiredNotificationsWithOptions(bool $dryRun = false, int $limit = 100): NotificationSummary
@@ -232,7 +239,7 @@ final class ServiceNotificationService
             $this->applyResultCounters($result, $sent, $skipped, $failed, $undeliverable);
         }
 
-        return new NotificationSummary($checked, $sent, $skipped, $failed, $undeliverable);
+        return new NotificationSummary($checked, $sent, $skipped, $failed, $undeliverable, $this->driverUnavailable);
     }
 
     /**
@@ -314,7 +321,9 @@ final class ServiceNotificationService
 
     /**
      * The services the three notification tasks look at. PM2a: a service of a type without a module is dropped here
-     * (fail closed: no message), logged once per run by UnknownProductTypeGuard, and not counted.
+     * (fail closed: no message), logged once per run by UnknownProductTypeGuard, and not counted. PM3b-2b (design
+     * 4.6): so is one whose panel's module or driver is disabled (no message, no log row), counted in
+     * $driverUnavailable for the summary of the task that loaded them.
      *
      * @return list<VpnService>
      */
@@ -328,10 +337,24 @@ final class ServiceNotificationService
             $query->setMaxResults($limit);
         }
 
+        $closed = $this->closedPanels->closedPanelIds();
+        $this->driverUnavailable = $this->closedPanels->countClosed($query, 'service', 'service.panel', $closed);
         /** @var list<VpnService> $services */
-        $services = $query->getQuery()->getResult();
+        $services = $this->closedPanels->restrict($query, 'service.panel', $closed) ? $query->getQuery()->getResult() : [];
 
-        return array_values(array_filter($services, fn (VpnService $service): bool => !$this->unknownTypes->skips($service)));
+        $kept = [];
+        foreach ($services as $service) {
+            if ($this->unknownTypes->skips($service)) {
+                continue;
+            }
+            if (null !== $this->gate->closedForService($service)) {
+                ++$this->driverUnavailable;
+                continue;
+            }
+            $kept[] = $service;
+        }
+
+        return $kept;
     }
 
     private function dispatchNotification(

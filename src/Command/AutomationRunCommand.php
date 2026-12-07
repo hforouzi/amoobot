@@ -126,6 +126,7 @@ final class AutomationRunCommand extends Command
             try {
                 $summary = $this->missingDeliveryResender->run($limit, $dryRun);
                 $notified += $summary['resent'];
+                $this->noteDriverUnavailable($io, 'orders (missing deliveries)', $summary['driver_unavailable'] ?? 0);
                 $this->logger->info('automation_task_completed', ['task' => 'resend_missing_deliveries', 'summary' => $summary]);
             } catch (\Throwable $e) {
                 ++$failed;
@@ -140,7 +141,8 @@ final class AutomationRunCommand extends Command
                 $updated += $summary->updated;
                 $failed += $summary->failed;
                 $skipped += $summary->skipped;
-                $this->logger->info('automation_task_completed', ['task' => 'sync_usage', 'summary' => (array) $summary]);
+                $this->noteDriverUnavailable($io, 'sync', $summary->driverUnavailable);
+                $this->logger->info('automation_task_completed', ['task' => 'sync_usage', 'summary' => self::summaryOf($summary)]);
             } else {
                 $this->logger->info('automation_task_skipped_by_setting', ['task' => 'sync_usage']);
             }
@@ -153,7 +155,8 @@ final class AutomationRunCommand extends Command
                 $updated += $summary->updated;
                 $failed += $summary->failed;
                 $skipped += $summary->skipped;
-                $this->logger->info('automation_task_completed', ['task' => 'check_expiry', 'summary' => (array) $summary]);
+                $this->noteDriverUnavailable($io, 'expiry', $summary->driverUnavailable);
+                $this->logger->info('automation_task_completed', ['task' => 'check_expiry', 'summary' => self::summaryOf($summary)]);
             } else {
                 $this->logger->info('automation_task_skipped_by_setting', ['task' => 'check_expiry']);
             }
@@ -168,7 +171,8 @@ final class AutomationRunCommand extends Command
                 $suspended += $summary->suspended;
                 $failed += $summary->failed;
                 $skipped += $summary->skipped;
-                $this->logger->info('automation_task_completed', ['task' => 'auto_suspend_expired', 'summary' => (array) $summary]);
+                $this->noteDriverUnavailable($io, 'suspend (expired)', $summary->driverUnavailable);
+                $this->logger->info('automation_task_completed', ['task' => 'auto_suspend_expired', 'summary' => self::summaryOf($summary)]);
             } else {
                 $this->logger->info('automation_task_skipped_by_setting', ['task' => 'auto_suspend_expired']);
             }
@@ -179,7 +183,8 @@ final class AutomationRunCommand extends Command
                 $suspended += $summary->suspended;
                 $failed += $summary->failed;
                 $skipped += $summary->skipped;
-                $this->logger->info('automation_task_completed', ['task' => 'auto_suspend_traffic_exhausted', 'summary' => (array) $summary]);
+                $this->noteDriverUnavailable($io, 'suspend (traffic)', $summary->driverUnavailable);
+                $this->logger->info('automation_task_completed', ['task' => 'auto_suspend_traffic_exhausted', 'summary' => self::summaryOf($summary)]);
             } else {
                 $this->logger->info('automation_task_skipped_by_setting', ['task' => 'auto_suspend_traffic_exhausted']);
             }
@@ -195,7 +200,8 @@ final class AutomationRunCommand extends Command
                 $failed += $summary->failed;
                 $skipped += $summary->skipped;
                 $undeliverable += $summary->undeliverable;
-                $this->logger->info('automation_task_completed', ['task' => 'send_notifications', 'summary' => (array) $summary]);
+                $this->noteDriverUnavailable($io, 'notifications', $summary->driverUnavailable);
+                $this->logger->info('automation_task_completed', ['task' => 'send_notifications', 'summary' => self::summaryOf($summary)]);
             } else {
                 $this->logger->info('automation_task_skipped_by_setting', ['task' => 'send_notifications']);
             }
@@ -221,6 +227,7 @@ final class AutomationRunCommand extends Command
                 $expired = $this->claimMaintenance->expire($limit, $dryRun);
                 $sync = $this->claimMaintenance->retryPanelSync($limit, $dryRun);
                 $updated += $expired + $sync['synced'];
+                $this->noteDriverUnavailable($io, 'claims', $sync['driver_unavailable'] ?? 0);
                 $this->logger->info('automation_task_completed', ['task' => 'claims', 'summary' => ['expired' => $expired] + $sync]);
             } catch (\Throwable $e) {
                 ++$failed;
@@ -337,5 +344,31 @@ final class AutomationRunCommand extends Command
     private function shouldRun(string $only, string $task): bool
     {
         return 'all' === $only || $only === $task;
+    }
+
+    /**
+     * PM3b-2b (design 4.6): one note per task that left services alone because their panel's module or driver is
+     * disabled. They are not failures: the job exits 0 and its timer stays green.
+     */
+    private function noteDriverUnavailable(SymfonyStyle $io, string $task, int $count): void
+    {
+        if ($count > 0) {
+            $io->note(sprintf('%s: %d service(s) skipped, their panel\'s module or driver is disabled (nothing read or changed).', $task, $count));
+        }
+    }
+
+    /**
+     * A task summary for the log: driver_unavailable only when some service was left alone, so the summaries of
+     * today's runs stay as they were.
+     *
+     * @return array<string, mixed>
+     */
+    private static function summaryOf(object $summary): array
+    {
+        $array = get_object_vars($summary);
+        $count = (int) ($array['driverUnavailable'] ?? 0);
+        unset($array['driverUnavailable']);
+
+        return $count > 0 ? $array + ['driver_unavailable' => $count] : $array;
     }
 }

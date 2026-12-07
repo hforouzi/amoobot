@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Module\Application;
 
 use App\Entity\VpnPanel;
+use App\Entity\VpnService;
 
 /**
  * PM3b-2a (design 4.6): no remote call of any kind to a panel while the vpn module or the panel's driver is disabled.
@@ -60,6 +61,60 @@ final class RemoteAccessGate
         }
 
         return null;
+    }
+
+    /**
+     * PM3b-2b: why the jobs must leave this service alone ('module_disabled' or 'driver_disabled'), or null. A service
+     * without a panel has no driver to ask: only the module decides. A panel whose type no driver serves at all is not
+     * "disabled": the jobs handle it as before (their usual "no driver" failure).
+     *
+     * @phpstan-impure
+     */
+    public function closedForService(VpnService $service): ?string
+    {
+        if (!$this->state->isEnabled(self::MODULE)) {
+            return 'module_disabled';
+        }
+        $panel = $service->getPanel();
+        if (null === $panel) {
+            return null;
+        }
+        foreach (self::driverCodes($panel) as $code) {
+            if ($this->state->isDriverKnown(self::MODULE, $code) && !$this->state->isDriverEnabled(self::MODULE, $code)) {
+                return 'driver_disabled';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * PM3b-2b (no starvation): the ids of the panels whose services the jobs must leave alone, for their queries to
+     * exclude before their LIMIT. Same rules as closedForService(): legacy 3x-ui also asks the legacy driver, a type no
+     * driver serves is not closed. null: the vpn module is disabled, every service is closed (load nothing).
+     *
+     * @param iterable<VpnPanel> $panels every panel (the panels table)
+     *
+     * @return list<int>|null
+     *
+     * @phpstan-impure
+     */
+    public function closedPanelIds(iterable $panels): ?array
+    {
+        if (!$this->state->isEnabled(self::MODULE)) {
+            return null;
+        }
+        $ids = [];
+        foreach ($panels as $panel) {
+            foreach (self::driverCodes($panel) as $code) {
+                if ($this->state->isDriverKnown(self::MODULE, $code) && !$this->state->isDriverEnabled(self::MODULE, $code)) {
+                    $ids[] = (int) $panel->getId();
+                    break;
+                }
+            }
+        }
+
+        return $ids;
     }
 
     /**
